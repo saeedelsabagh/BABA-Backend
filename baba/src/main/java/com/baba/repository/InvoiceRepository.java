@@ -1,0 +1,85 @@
+package com.baba.repository;
+
+import com.baba.entity.Invoice;
+import com.baba.enums.InvoiceStatus;
+import com.baba.enums.InvoiceType;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+import java.util.Collection;
+import java.util.Optional;
+import java.time.LocalDateTime;
+
+public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
+
+    List<Invoice> findAllByOrderByCreatedAtDesc();
+
+    @Query("select i from Invoice i left join fetch i.customer")
+    List<Invoice> findAllWithCustomer();
+
+    Optional<Invoice> findByInvoiceNumber(String invoiceNumber);
+
+    boolean existsByInvoiceNumber(String invoiceNumber);
+
+    boolean existsByInvoiceNumberAndIdNot(String invoiceNumber, Long id);
+
+    List<Invoice> findByCustomerId(Long customerId);
+
+    boolean existsByCustomerId(Long customerId);
+
+    List<Invoice> findByCustomerIdOrderByCreatedAtDesc(Long customerId);
+
+    @Query("select count(i), coalesce(sum(i.total), 0) from Invoice i " +
+            "where i.customer.id = :customerId and i.direction = com.baba.enums.InvoiceDirection.SALE " +
+            "and i.status <> com.baba.enums.InvoiceStatus.CANCELLED")
+    Object[] summarizeCustomerSales(@Param("customerId") Long customerId);
+
+    List<Invoice> findByStatus(InvoiceStatus status);
+
+    List<Invoice> findByStatusOrderByCreatedAtDesc(InvoiceStatus status);
+
+    List<Invoice> findByType(InvoiceType type);
+
+    @Query("select i from Invoice i left join i.customer c " +
+            "where (:keyword = '' or lower(i.invoiceNumber) like lower(concat('%', :keyword, '%')) " +
+            "or lower(coalesce(c.name, '')) like lower(concat('%', :keyword, '%')) " +
+            "or lower(coalesce(c.phone, '')) like lower(concat('%', :keyword, '%'))) " +
+            "and (:status is null or i.status = :status) " +
+            "and (:type is null or i.type = :type) " +
+            "and (:direction is null or i.direction = :direction or (:direction = com.baba.enums.InvoiceDirection.SALE and i.direction is null)) " +
+            "and (:excludeRetailSales = false or i.type <> com.baba.enums.InvoiceType.SMALL_WHOLESALE or i.direction = com.baba.enums.InvoiceDirection.PURCHASE or i.invoiceNumber like 'PUR-%') " +
+            "and (:excludeCancelled = false or i.status <> com.baba.enums.InvoiceStatus.CANCELLED) " +
+            "and (:customerId is null or c.id = :customerId) " +
+            "and (:fromDate is null or i.createdAt >= :fromDate) " +
+            "and (:toDate is null or i.createdAt < :toDate)")
+    Page<Invoice> searchPage(@Param("keyword") String keyword,
+                             @Param("status") InvoiceStatus status,
+                             @Param("type") InvoiceType type,
+                             @Param("direction") com.baba.enums.InvoiceDirection direction,
+                             @Param("excludeRetailSales") boolean excludeRetailSales,
+                             @Param("excludeCancelled") boolean excludeCancelled,
+                             @Param("customerId") Long customerId,
+                             @Param("fromDate") LocalDateTime fromDate,
+                             @Param("toDate") LocalDateTime toDate,
+                             Pageable pageable);
+
+    @Query("select invoice, item, movement.warehouse.id from Invoice invoice " +
+            "left join fetch invoice.customer " +
+            "left join InvoiceItem item on item.invoice = invoice and item.active = true " +
+            "left join fetch item.product " +
+            "left join InventoryMovement movement on movement.invoiceItem = item " +
+            "and movement.type = com.baba.enums.MovementType.OUT " +
+            "where invoice.id in :invoiceIds " +
+            "order by invoice.createdAt desc, invoice.id desc, item.id asc, movement.createdAt desc, movement.id desc")
+    List<Object[]> findPageInvoicesWithActiveItemsAndWarehouse(@Param("invoiceIds") Collection<Long> invoiceIds);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select invoice from Invoice invoice where invoice.id = :invoiceId")
+    Optional<Invoice> findByIdForUpdate(@Param("invoiceId") Long invoiceId);
+}

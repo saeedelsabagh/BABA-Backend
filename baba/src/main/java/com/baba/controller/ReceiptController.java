@@ -1,0 +1,56 @@
+package com.baba.controller;
+
+import com.baba.Service.ReceiptService;
+import com.baba.dto.ReceiptDTO;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+@RestController
+public class ReceiptController {
+
+    private final ReceiptService receiptService;
+
+    public ReceiptController(ReceiptService receiptService) {
+        this.receiptService = receiptService;
+    }
+
+    @GetMapping("/api/receipts")
+    public List<ReceiptDTO> getAllReceipts() {
+        return receiptService.getAllReceipts();
+    }
+
+    @GetMapping("/api/customers/{customerId}/receipts")
+    public List<ReceiptDTO> getCustomerReceipts(@PathVariable Long customerId) {
+        return receiptService.getCustomerReceipts(customerId);
+    }
+
+    @PostMapping("/api/receipts")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ReceiptDTO createReceipt(@Valid @RequestBody ReceiptDTO dto) {
+        return receiptService.create(dto);
+    }
+
+    @PutMapping("/api/receipts/{receiptId}")
+    public ReceiptDTO updateReceipt(
+            @PathVariable Long receiptId,
+            @Valid @RequestBody ReceiptDTO dto
+    ) {
+        return receiptService.update(receiptId, dto);
+    }
+
+    @DeleteMapping("/api/receipts/{receiptId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteReceipt(@PathVariable Long receiptId) {
+        receiptService.delete(receiptId);
+    }
+}

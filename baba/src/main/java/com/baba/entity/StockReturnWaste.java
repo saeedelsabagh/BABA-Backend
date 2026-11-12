@@ -1,0 +1,102 @@
+package com.baba.entity;
+
+import com.baba.enums.StockOperationType;
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+@Entity
+@Table(name = "stock_returns_waste")
+public class StockReturnWaste {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, unique = true, length = 32)
+    private String operationNumber;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private StockOperationType type;
+
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "product_id", nullable = false)
+    private Product product;
+
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "warehouse_id", nullable = false)
+    private Warehouse warehouse;
+
+    @ManyToOne
+    @JoinColumn(name = "invoice_item_id")
+    private InvoiceItem invoiceItem;
+
+    @ManyToOne
+    @JoinColumn(name = "customer_id")
+    private Customer customer;
+
+    @Column(length = 160)
+    private String customerDisplayName;
+
+    @Column(nullable = false)
+    private int quantity;
+
+    @Column(nullable = false)
+    private LocalDate operationDate;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal unitCost = BigDecimal.ZERO;
+
+    @Column(nullable = false, precision = 14, scale = 2)
+    private BigDecimal totalValue = BigDecimal.ZERO;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal soldUnitPrice = BigDecimal.ZERO;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal customerBalanceImpact = BigDecimal.ZERO;
+
+    @Column(length = 120)
+    private String referenceNumber;
+
+    @Column(length = 1000)
+    private String notes;
+
+    @OneToOne
+    @JoinColumn(name = "movement_id", unique = true)
+    private InventoryMovement movement;
+
+    public Long getId() { return id; }
+    public String getOperationNumber() { return operationNumber; }
+    public StockOperationType getType() { return type; }
+    public Product getProduct() { return product; }
+    public Warehouse getWarehouse() { return warehouse; }
+    public InvoiceItem getInvoiceItem() { return invoiceItem; }
+    public Customer getCustomer() { return customer; }
+    public String getCustomerDisplayName() { return customerDisplayName; }
+    public int getQuantity() { return quantity; }
+    public LocalDate getOperationDate() { return operationDate; }
+    public BigDecimal getUnitCost() { return unitCost; }
+    public BigDecimal getTotalValue() { return totalValue; }
+    public BigDecimal getSoldUnitPrice() { return soldUnitPrice; }
+    public BigDecimal getCustomerBalanceImpact() { return customerBalanceImpact; }
+    public String getReferenceNumber() { return referenceNumber; }
+    public String getNotes() { return notes; }
+    public InventoryMovement getMovement() { return movement; }
+    public void setOperationNumber(String operationNumber) { this.operationNumber = operationNumber; }
+    public void setType(StockOperationType type) { this.type = type; }
+    public void setProduct(Product product) { this.product = product; }
+    public void setWarehouse(Warehouse warehouse) { this.warehouse = warehouse; }
+    public void setInvoiceItem(InvoiceItem invoiceItem) { this.invoiceItem = invoiceItem; }
+    public void setCustomer(Customer customer) { this.customer = customer; }
+    public void setCustomerDisplayName(String customerDisplayName) { this.customerDisplayName = customerDisplayName; }
+    public void setQuantity(int quantity) { this.quantity = quantity; }
+    public void setOperationDate(LocalDate operationDate) { this.operationDate = operationDate; }
+    public void setUnitCost(BigDecimal unitCost) { this.unitCost = unitCost; }
+    public void setTotalValue(BigDecimal totalValue) { this.totalValue = totalValue; }
+    public void setSoldUnitPrice(BigDecimal soldUnitPrice) { this.soldUnitPrice = soldUnitPrice; }
+    public void setCustomerBalanceImpact(BigDecimal customerBalanceImpact) { this.customerBalanceImpact = customerBalanceImpact; }
+    public void setReferenceNumber(String referenceNumber) { this.referenceNumber = referenceNumber; }
+    public void setNotes(String notes) { this.notes = notes; }
+    public void setMovement(InventoryMovement movement) { this.movement = movement; }
+}

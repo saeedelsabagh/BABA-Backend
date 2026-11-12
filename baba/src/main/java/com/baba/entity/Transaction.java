@@ -1,0 +1,105 @@
+package com.baba.entity;
+
+import com.baba.enums.PaymentMethod;
+import com.baba.enums.TransactionType;
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "transactions")
+public class Transaction {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne
+    @JoinColumn(name = "customer_id")
+    private Customer customer;
+
+    @ManyToOne
+    @JoinColumn(name = "invoice_id")
+    private Invoice invoice;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private TransactionType type;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private PaymentMethod paymentMethod;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal amount;
+
+    @Column(precision = 12, scale = 2)
+    private BigDecimal customerBalanceImpact;
+
+    @Column(nullable = false)
+    private LocalDateTime createdAt = LocalDateTime.now();
+
+    private String reference;
+    @Column(length = 1000)
+    private String notes;
+
+    @Column(length = 100)
+    private String paymentMethodDetails;
+
+    @Column(length = 255)
+    private String receiptFileName;
+
+    @Column(length = 100)
+    private String receiptContentType;
+
+    public Transaction() {}
+
+    public Long getId() { return id; }
+    public Customer getCustomer() { return customer; }
+    public Invoice getInvoice() { return invoice; }
+    public TransactionType getType() { return type; }
+    public PaymentMethod getPaymentMethod() {
+        return paymentMethod;
+    }
+    public BigDecimal getAmount() { return amount; }
+    public BigDecimal getCustomerBalanceImpact() { return customerBalanceImpact; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public String getReference() { return reference; }
+    public String getNotes() { return notes; }
+    public String getPaymentMethodDetails() { return paymentMethodDetails; }
+    public String getReceiptFileName() { return receiptFileName; }
+    public String getReceiptContentType() { return receiptContentType; }
+
+    public void setCustomer(Customer customer) {
+        this.customer = customer;
+    }
+    public void setInvoice(Invoice invoice) {
+        this.invoice = invoice;
+    }
+    public void setType(TransactionType type) { this.type = type; }
+    public void setPaymentMethod(PaymentMethod paymentMethod) {
+        this.paymentMethod = paymentMethod;
+    }
+    public void setAmount(BigDecimal amount) {
+        this.amount = amount;
+    }
+    public void setCustomerBalanceImpact(BigDecimal customerBalanceImpact) {
+        this.customerBalanceImpact = customerBalanceImpact;
+    }
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
+    }
+    public void setReference(String reference) {
+        this.reference = reference;
+    }
+    public void setNotes(String notes) { this.notes = notes; }
+    public void setPaymentMethodDetails(String paymentMethodDetails) {
+        this.paymentMethodDetails = paymentMethodDetails;
+    }
+    public void setReceiptFileName(String receiptFileName) {
+        this.receiptFileName = receiptFileName;
+    }
+    public void setReceiptContentType(String receiptContentType) {
+        this.receiptContentType = receiptContentType;
+    }
+}

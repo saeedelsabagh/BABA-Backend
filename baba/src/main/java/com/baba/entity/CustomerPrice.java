@@ -1,0 +1,46 @@
+package com.baba.entity;
+
+import jakarta.persistence.*;
+import jakarta.validation.constraints.DecimalMin;
+import java.math.BigDecimal;
+
+@Entity
+@Table(
+        name = "customer_prices",
+        uniqueConstraints = @UniqueConstraint(
+                columnNames = {"customer_id", "product_id"}
+        )
+)
+public class CustomerPrice {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "customer_id", nullable = false)
+    private Customer customer;
+
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "product_id", nullable = false)
+    private Product product;
+
+    @DecimalMin("0.0")
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal price;
+
+    public CustomerPrice() {}
+
+    public Long getId() { return id; }
+    public Customer getCustomer() { return customer; }
+    public Product getProduct() { return product; }
+    public BigDecimal getPrice() { return price; }
+
+    public void setCustomer(Customer customer) {
+        this.customer = customer;
+    }
+    public void setProduct(Product product) {
+        this.product = product;
+    }
+    public void setPrice(BigDecimal price) { this.price = price; }
+}

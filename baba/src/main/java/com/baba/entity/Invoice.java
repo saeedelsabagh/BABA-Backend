@@ -1,0 +1,103 @@
+package com.baba.entity;
+
+import com.baba.enums.InvoiceStatus;
+import com.baba.enums.InvoiceDirection;
+import com.baba.enums.InvoiceType;
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "invoices")
+public class Invoice {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, unique = true)
+    private String invoiceNumber;
+
+    @ManyToOne(optional = true)
+    @JoinColumn(name = "customer_id", nullable = true)
+    private Customer customer;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private InvoiceType type;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = true)
+    private InvoiceDirection direction = InvoiceDirection.SALE;
+
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    private boolean useCustomerPrices = true;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private InvoiceStatus status = InvoiceStatus.DRAFT;
+
+    @Column(nullable = false)
+    private LocalDateTime createdAt = LocalDateTime.now();
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal subtotal = BigDecimal.ZERO;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal discount = BigDecimal.ZERO;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal total = BigDecimal.ZERO;
+
+    @Column(length = 1000)
+    private String notes;
+
+    public Invoice() {}
+
+    public Long getId() { return id; }
+    public String getInvoiceNumber() { return invoiceNumber; }
+    public Customer getCustomer() { return customer; }
+    public InvoiceType getType() { return type; }
+    public InvoiceDirection getDirection() {
+        if (direction == null) return InvoiceDirection.SALE;
+        if (direction == InvoiceDirection.PURCHASE
+                && ((customer != null && (invoiceNumber == null || !invoiceNumber.startsWith("PUR-")))
+                || (invoiceNumber != null
+                && (invoiceNumber.startsWith("RET-")
+                || invoiceNumber.startsWith("DEMO-RETAIL"))))) {
+            return InvoiceDirection.SALE;
+        }
+        return direction;
+    }
+    public boolean isUseCustomerPrices() { return useCustomerPrices; }
+    public InvoiceStatus getStatus() { return status; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public BigDecimal getSubtotal() { return subtotal; }
+    public BigDecimal getDiscount() { return discount; }
+    public BigDecimal getTotal() { return total; }
+    public String getNotes() { return notes; }
+
+    public void setInvoiceNumber(String invoiceNumber) {
+        this.invoiceNumber = invoiceNumber;
+    }
+    public void setCustomer(Customer customer) {
+        this.customer = customer;
+    }
+    public void setType(InvoiceType type) { this.type = type; }
+    public void setDirection(InvoiceDirection direction) { this.direction = direction; }
+    public void setUseCustomerPrices(boolean useCustomerPrices) { this.useCustomerPrices = useCustomerPrices; }
+    public void setStatus(InvoiceStatus status) {
+        this.status = status;
+    }
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
+    }
+    public void setSubtotal(BigDecimal subtotal) {
+        this.subtotal = subtotal;
+    }
+    public void setDiscount(BigDecimal discount) {
+        this.discount = discount;
+    }
+    public void setTotal(BigDecimal total) { this.total = total; }
+    public void setNotes(String notes) { this.notes = notes; }
+}

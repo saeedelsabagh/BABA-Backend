@@ -1,0 +1,82 @@
+package com.baba.controller;
+
+import com.baba.Service.CustomerService;
+import com.baba.dto.CustomerDTO;
+import com.baba.dto.PagedResponse;
+import com.baba.enums.CustomerCategory;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestParam;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/customers")
+public class CustomerController {
+
+    private final CustomerService customerService;
+
+    public CustomerController(CustomerService customerService) {
+        this.customerService = customerService;
+    }
+
+    @GetMapping
+    public List<CustomerDTO> getAllCustomers() {
+        return customerService.getAllCustomers();
+    }
+
+    @GetMapping("/page")
+    public PagedResponse<CustomerDTO> getCustomerPage(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) CustomerCategory category,
+            @RequestParam(defaultValue = "false") boolean wholesaleOnly
+    ) {
+        return customerService.getCustomerPage(keyword, category, wholesaleOnly, page, size);
+    }
+
+    @GetMapping("/hidden")
+    public List<CustomerDTO> getHiddenCustomers() {
+        return customerService.getHiddenCustomers();
+    }
+
+    @GetMapping("/{customerId}")
+    public CustomerDTO getCustomer(@PathVariable Long customerId) {
+        return customerService.getCustomer(customerId);
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public CustomerDTO createCustomer(@Valid @RequestBody CustomerDTO dto) {
+        return customerService.create(dto);
+    }
+
+    @PutMapping("/{customerId}")
+    public CustomerDTO updateCustomer(
+            @PathVariable Long customerId,
+            @Valid @RequestBody CustomerDTO dto
+    ) {
+        return customerService.update(customerId, dto);
+    }
+
+    @DeleteMapping("/{customerId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteCustomer(@PathVariable Long customerId) {
+        customerService.delete(customerId);
+    }
+
+    @PostMapping("/{customerId}/restore")
+    public CustomerDTO restoreCustomer(@PathVariable Long customerId) {
+        return customerService.restore(customerId);
+    }
+}

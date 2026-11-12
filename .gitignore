@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+**/target/
+**/uploads/
+.idea/
+**/.idea/
+*.iml
+baba/demo-reset-seed.sql
