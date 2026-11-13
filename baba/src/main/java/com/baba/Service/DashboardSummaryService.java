@@ -77,7 +77,7 @@ public class DashboardSummaryService {
             BigDecimal total = zero(invoice.getTotal());
             BigDecimal subtotal = zero(invoice.getSubtotal());
             BigDecimal discount = zero(invoice.getDiscount()).add(discountByInvoice.getOrDefault(invoice.getId(), BigDecimal.ZERO));
-            salesBeforeDiscount = salesBeforeDiscount.add(subtotal).add(discount);
+            salesBeforeDiscount = salesBeforeDiscount.add(subtotal).add(discountByInvoice.getOrDefault(invoice.getId(), BigDecimal.ZERO));
             totalDiscount = totalDiscount.add(discount);
             totalSales = totalSales.add(total);
             totalPaid = totalPaid.add(paidByInvoice.getOrDefault(invoice.getId(), BigDecimal.ZERO));
@@ -93,7 +93,12 @@ public class DashboardSummaryService {
             }
         }
 
-        BigDecimal stockLoss = stockReturnWasteRepository.findAll().stream()
+        List<com.baba.entity.StockReturnWaste> stockOperations = stockReturnWasteRepository.findAll();
+        BigDecimal totalReturns = stockOperations.stream()
+                .filter(operation -> operation.getType() == StockOperationType.RETURN)
+                .map(operation -> zero(operation.getTotalValue()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal stockLoss = stockOperations.stream()
                 .filter(operation -> operation.getType() == StockOperationType.WASTE)
                 .map(operation -> zero(operation.getTotalValue()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -111,7 +116,8 @@ public class DashboardSummaryService {
         result.put("totalDiscount", totalDiscount);
         result.put("totalSales", totalSales);
         result.put("totalPaid", totalPaid);
-        result.put("outstanding", totalSales.subtract(totalPaid).max(BigDecimal.ZERO));
+        result.put("totalReturns", totalReturns);
+        result.put("outstanding", totalSales.subtract(totalPaid).subtract(totalReturns).max(BigDecimal.ZERO));
         result.put("bigSales", bigSales);
         result.put("mediumSales", mediumSales);
         result.put("retailSales", retailSales);

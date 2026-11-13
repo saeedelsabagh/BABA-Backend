@@ -8,6 +8,9 @@ import jakarta.validation.constraints.DecimalMin;
 import java.math.BigDecimal;
 
 public class CustomerDTO {
+    private Boolean adminOnly;
+    public Boolean getAdminOnly(){return adminOnly;}
+    public void setAdminOnly(Boolean value){this.adminOnly=value;}
     private Long id;
 
     @NotBlank(message = "Customer name is required")

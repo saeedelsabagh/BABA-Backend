@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
+@org.hibernate.annotations.Filter(name="customerPrivacy", condition="(:canSeePrivate = true or (not exists (select 1 from customers pc where pc.id = {alias}.customer_id and pc.admin_only = true) and not exists (select 1 from invoice_items pii join invoices pi on pi.id = pii.invoice_id join customers pc on pc.id = pi.customer_id where pii.id = {alias}.invoice_item_id and pc.admin_only = true)))", deduceAliasInjectionPoints=false)
 @Entity
 @Table(name = "stock_returns_waste")
 public class StockReturnWaste {

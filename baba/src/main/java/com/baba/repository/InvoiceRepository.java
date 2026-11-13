@@ -37,8 +37,8 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
 
     @Query("select count(i), coalesce(sum(i.total), 0) from Invoice i " +
             "where i.customer.id = :customerId and i.direction = com.baba.enums.InvoiceDirection.SALE " +
-            "and i.status <> com.baba.enums.InvoiceStatus.CANCELLED")
-    Object[] summarizeCustomerSales(@Param("customerId") Long customerId);
+            "and i.status = com.baba.enums.InvoiceStatus.CONFIRMED")
+    List<Object[]> summarizeCustomerSales(@Param("customerId") Long customerId);
 
     List<Invoice> findByStatus(InvoiceStatus status);
 

@@ -75,7 +75,7 @@ public class StockReturnWasteService {
         }
         List<ReturnableInvoiceItemDTO> result = new ArrayList<>();
         for (Invoice invoice : invoiceRepository.findAllByOrderByCreatedAtDesc()) {
-            if (invoice.getDirection() != InvoiceDirection.SALE || invoice.getStatus() == InvoiceStatus.CANCELLED
+            if (invoice.getDirection() != InvoiceDirection.SALE || invoice.getStatus() != InvoiceStatus.CONFIRMED
                     || (invoiceType != null && invoice.getType() != invoiceType) || invoice.getCreatedAt() == null
                     || !invoice.getCreatedAt().toLocalDate().equals(date)) continue;
             Long actualCustomerId = invoice.getCustomer() == null ? null : invoice.getCustomer().getId();
@@ -211,36 +211,64 @@ public class StockReturnWasteService {
     }
 
     private ReturnContext prepareContext(StockReturnWasteDTO dto, StockReturnWaste current) {
-        Product product;
+        Product product = findProduct(dto.getProductId());
         InvoiceItem invoiceItem = null;
         Customer customer = null;
         BigDecimal soldUnitPrice = BigDecimal.ZERO;
+        BigDecimal returnValue = BigDecimal.ZERO;
         if (dto.getType() == StockOperationType.RETURN) {
-            product = findProduct(dto.getProductId());
-            if (dto.getCustomerId() != null)
-                customer = customerRepository.findById(dto.getCustomerId()).orElseThrow(() -> new ResourceNotFoundException("العميل غير موجود."));
-            if (!hasBoughtProduct(customer, product))
-                throw new BusinessRuleException(customer == null
-                        ? "لا توجد فاتورة قطاعي مسجل بها هذا الصنف؛ لا يمكن تسجيل المرتجع بدون إثبات البيع."
-                        : "العميل المحدد لم يشترِ هذا الصنف في أي فاتورة بيع.");
-            CustomerCategory category = customer == null ? CustomerCategory.SMALL_WHOLESALE : customer.getCategory();
-            soldUnitPrice = productService.getApplicablePrice(category, customer, product,
-                    customer != null && customer.hasFixedPrices());
-        } else {
-            product = findProduct(dto.getProductId());
-            if (dto.getCustomerId() != null) {
-                customer = customerRepository.findById(dto.getCustomerId()).orElseThrow(() -> new ResourceNotFoundException("العميل غير موجود."));
+            if (dto.getInvoiceItemId() == null && current == null)
+                throw new BusinessRuleException("اختر صنفًا من فاتورة بيع أصلية للمرتجع.");
+            if (dto.getInvoiceItemId() != null) {
+                invoiceItem = invoiceItemRepository.findById(dto.getInvoiceItemId())
+                        .orElseThrow(() -> new ResourceNotFoundException("سطر الفاتورة غير موجود."));
+                Invoice sale = invoiceItem.getInvoice();
+                if (!invoiceItem.isActive() || sale.getDirection() != InvoiceDirection.SALE
+                        || sale.getStatus() != InvoiceStatus.CONFIRMED
+                        || !invoiceItem.getProduct().getId().equals(product.getId()))
+                    throw new BusinessRuleException("صنف المرتجع لا يطابق فاتورة بيع صالحة.");
+                Long saleCustomerId = sale.getCustomer() == null ? null : sale.getCustomer().getId();
+                if (!java.util.Objects.equals(saleCustomerId, dto.getCustomerId()))
+                    throw new BusinessRuleException("عميل المرتجع لا يطابق عميل الفاتورة.");
+                boolean correctWarehouse = movementRepository.findByInvoiceItemIdOrderByCreatedAtDescIdDesc(invoiceItem.getId())
+                        .stream().anyMatch(m -> m.getType() == MovementType.OUT && m.getWarehouse().getId().equals(dto.getWarehouseId()));
+                if (!correctWarehouse) throw new BusinessRuleException("مخزن المرتجع لا يطابق مخزن الفاتورة.");
+                int alreadyReturned = invoiceItem.getReturnedQuantity()
+                        - (current != null && current.getInvoiceItem() != null
+                        && current.getInvoiceItem().getId().equals(invoiceItem.getId()) ? current.getQuantity() : 0);
+                if (alreadyReturned + dto.getQuantity() > invoiceItem.getQuantity())
+                    throw new BusinessRuleException("كمية المرتجع أكبر من الكمية المتبقية في الفاتورة.");
+                customer = sale.getCustomer();
+                BigDecimal lineNet = invoiceItem.getLineTotal();
+                if (sale.getSubtotal().signum() > 0)
+                    lineNet = lineNet.multiply(sale.getTotal()).divide(sale.getSubtotal(), 2, java.math.RoundingMode.HALF_UP);
+                BigDecimal priorCredit = lineNet.multiply(BigDecimal.valueOf(alreadyReturned))
+                        .divide(BigDecimal.valueOf(invoiceItem.getQuantity()), 2, java.math.RoundingMode.HALF_UP);
+                BigDecimal nextCredit = lineNet.multiply(BigDecimal.valueOf(alreadyReturned + dto.getQuantity()))
+                        .divide(BigDecimal.valueOf(invoiceItem.getQuantity()), 2, java.math.RoundingMode.HALF_UP);
+                returnValue = nextCredit.subtract(priorCredit);
+                soldUnitPrice = returnValue.divide(BigDecimal.valueOf(dto.getQuantity()), 2, java.math.RoundingMode.HALF_UP);
+            } else {
+                if (dto.getCustomerId() != null)
+                    customer = customerRepository.findById(dto.getCustomerId()).orElseThrow(() -> new ResourceNotFoundException("العميل غير موجود."));
                 if (!hasBoughtProduct(customer, product))
-                    throw new BusinessRuleException("العميل المحدد لم يشترِ هذا الصنف في أي فاتورة بيع؛ لا يمكن تسجيله كتالف على حسابه.");
-                soldUnitPrice = productService.getApplicablePrice(customer.getCategory(), customer, product,
-                        customer.hasFixedPrices());
+                    throw new BusinessRuleException("لا توجد فاتورة بيع مسجلة لهذا الصنف والعميل.");
+                CustomerCategory category = customer == null ? CustomerCategory.SMALL_WHOLESALE : customer.getCategory();
+                soldUnitPrice = productService.getApplicablePrice(category, customer, product,
+                        customer != null && customer.hasFixedPrices());
+                returnValue = soldUnitPrice.multiply(BigDecimal.valueOf(dto.getQuantity()));
             }
+        } else if (dto.getCustomerId() != null) {
+            customer = customerRepository.findById(dto.getCustomerId()).orElseThrow(() -> new ResourceNotFoundException("العميل غير موجود."));
+            if (!hasBoughtProduct(customer, product))
+                throw new BusinessRuleException("العميل المحدد لم يشترِ هذا الصنف في أي فاتورة بيع؛ لا يمكن تسجيله كتالف على حسابه.");
+            soldUnitPrice = productService.getApplicablePrice(customer.getCategory(), customer, product,
+                    customer.hasFixedPrices());
         }
         Warehouse warehouse = findWarehouse(dto.getWarehouseId());
         BigDecimal unitCost = getUnitCost(product);
         BigDecimal totalValue = dto.getType() == StockOperationType.RETURN
-                ? soldUnitPrice.multiply(BigDecimal.valueOf(dto.getQuantity()))
-                : unitCost.multiply(BigDecimal.valueOf(dto.getQuantity()));
+                ? returnValue : unitCost.multiply(BigDecimal.valueOf(dto.getQuantity()));
         return new ReturnContext(product, warehouse, invoiceItem, customer, unitCost, soldUnitPrice, totalValue);
     }
 
@@ -249,7 +277,7 @@ public class StockReturnWasteService {
                 ? invoiceRepository.findAllByOrderByCreatedAtDesc()
                 : invoiceRepository.findByCustomerIdOrderByCreatedAtDesc(customer.getId());
         for (Invoice invoice : invoices) {
-            if (invoice.getDirection() != InvoiceDirection.SALE || invoice.getStatus() == InvoiceStatus.CANCELLED)
+            if (invoice.getDirection() != InvoiceDirection.SALE || invoice.getStatus() != InvoiceStatus.CONFIRMED)
                 continue;
             if (customer == null && invoice.getType() != InvoiceType.SMALL_WHOLESALE) continue;
             for (InvoiceItem item : invoiceItemRepository.findByInvoiceIdAndActiveTrue(invoice.getId()))

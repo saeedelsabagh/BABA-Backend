@@ -1,0 +1,36 @@
+package com.baba.security;
+import com.baba.repository.UserRepository;
+import org.springframework.context.annotation.*;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+@Configuration @EnableMethodSecurity
+public class SecurityConfig {
+ @Bean PasswordEncoder passwordEncoder(){return new BCryptPasswordEncoder(12);}
+ @Bean SecurityFilterChain securityFilterChain(HttpSecurity http,JwtService jwt,UserRepository users,SecurityExceptionHandler errors,SessionCookie cookies,@org.springframework.beans.factory.annotation.Value("${app.security.auth-attempts-per-minute:10}") int attempts)throws Exception{
+  var csrfRepository=new org.springframework.security.web.csrf.CookieCsrfTokenRepository();
+  csrfRepository.setCookieName("BABA_CSRF");csrfRepository.setCookiePath("/api");csrfRepository.setHeaderName("X-CSRF-TOKEN");
+  http.csrf(c->c.csrfTokenRepository(csrfRepository)
+    .csrfTokenRequestHandler(new org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler())
+    .ignoringRequestMatchers(req->req.getHeader("Authorization")!=null && req.getHeader("Authorization").startsWith("Bearer ") && SessionCookie.read(req)==null))
+   .cors(c->{})
+   .sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+   .formLogin(f->f.disable()).httpBasic(b->b.disable()).logout(l->l.disable())
+   .exceptionHandling(e->e.authenticationEntryPoint(errors).accessDeniedHandler(errors))
+   .authorizeHttpRequests(a->a
+    .requestMatchers(HttpMethod.POST,"/api/auth/register","/api/auth/login").permitAll()
+    .requestMatchers(HttpMethod.GET,"/actuator/health","/api/auth/csrf","/api/auth/session").permitAll()
+    .requestMatchers("/api/admin/**","/api/dashboard/**","/actuator/**").hasRole("ADMIN")
+    .requestMatchers("/api/auth/me","/api/auth/logout").authenticated()
+    .requestMatchers("/api/**").hasAnyRole("ADMIN","EMPLOYEE")
+    .anyRequest().hasRole("ADMIN"))
+   .addFilterBefore(new JwtFilter(jwt,users,cookies),UsernamePasswordAuthenticationFilter.class)
+   .addFilterBefore(new AuthRateLimitFilter(attempts),JwtFilter.class);
+  return http.build();
+ }
+}

@@ -24,8 +24,10 @@ import java.util.List;
 public class ProductController {
 
     private final ProductService productService;
+    private final com.baba.Service.InvoiceProductSearchService invoiceSearch;
 
-    public ProductController(ProductService productService) {
+    public ProductController(ProductService productService,com.baba.Service.InvoiceProductSearchService invoiceSearch) {
+        this.invoiceSearch=invoiceSearch;
         this.productService = productService;
     }
 
@@ -58,6 +60,12 @@ public class ProductController {
     public void deleteProduct(@PathVariable Long productId) {
         productService.delete(productId);
     }
+
+    @GetMapping("/invoice-options")
+    public com.baba.Service.InvoiceProductSearchService.Result invoiceOptions(
+      @RequestParam(required=false) String keyword,@RequestParam(defaultValue="SMALL_WHOLESALE") InvoiceType invoiceType,
+      @RequestParam(defaultValue="SALE") com.baba.enums.InvoiceDirection direction,@RequestParam(required=false) Long customerId,
+      @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="25") int size){return invoiceSearch.search(keyword,invoiceType,direction,customerId,page,size);}
 
     @GetMapping("/search")
     public List<WarehouseStockDTO> searchProductsGlobally(

@@ -21,6 +21,18 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler(org.springframework.security.core.AuthenticationException.class)
+    public ResponseEntity<ApiError> handleAuthentication(org.springframework.security.core.AuthenticationException exception,HttpServletRequest request) {
+        return build(HttpStatus.UNAUTHORIZED,"بيانات الدخول غير صحيحة.",request,Map.of());
+    }
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    public ResponseEntity<ApiError> handleAccess(org.springframework.security.access.AccessDeniedException exception,HttpServletRequest request) {
+        return build(HttpStatus.FORBIDDEN,"ليست لديك صلاحية لتنفيذ هذا الإجراء.",request,Map.of());
+    }
+
+    @ExceptionHandler(org.hibernate.EntityFilterException.class)
+    public ResponseEntity<ApiError> handlePrivateReference(org.hibernate.EntityFilterException exception,HttpServletRequest request){return build(HttpStatus.NOT_FOUND,"السجل غير موجود أو غير متاح.",request,Map.of());}
+
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiError> handleNotFound(
             ResourceNotFoundException exception,

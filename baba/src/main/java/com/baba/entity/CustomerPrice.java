@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.DecimalMin;
 import java.math.BigDecimal;
 
+@org.hibernate.annotations.Filter(name="customerPrivacy", condition="(:canSeePrivate = true or (not exists (select 1 from customers pc where pc.id = {alias}.customer_id and pc.admin_only = true)))", deduceAliasInjectionPoints=false)
 @Entity
 @Table(
         name = "customer_prices",

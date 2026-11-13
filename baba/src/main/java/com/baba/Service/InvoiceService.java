@@ -59,6 +59,7 @@ public class InvoiceService {
     private final ProductRepository productRepository;
     private final WarehouseRepository warehouseRepository;
     private final StockReturnWasteService stockReturnWasteService;
+    private final com.baba.repository.StockReturnWasteRepository stockReturnWasteRepository;
 
     public InvoiceService(
             InvoiceRepository invoiceRepository,
@@ -72,7 +73,8 @@ public class InvoiceService {
             ReceiptRepository receiptRepository,
             ProductRepository productRepository,
             WarehouseRepository warehouseRepository,
-            StockReturnWasteService stockReturnWasteService
+            StockReturnWasteService stockReturnWasteService,
+            com.baba.repository.StockReturnWasteRepository stockReturnWasteRepository
     ) {
         this.invoiceRepository = invoiceRepository;
         this.invoiceItemRepository = invoiceItemRepository;
@@ -86,6 +88,7 @@ public class InvoiceService {
         this.productRepository = productRepository;
         this.warehouseRepository = warehouseRepository;
         this.stockReturnWasteService = stockReturnWasteService;
+        this.stockReturnWasteRepository = stockReturnWasteRepository;
     }
 
     @Transactional(readOnly = true)
@@ -144,11 +147,12 @@ public class InvoiceService {
         if (customerId == null || !customerRepository.existsById(customerId)) {
             throw new ResourceNotFoundException("Customer not found: " + customerId);
         }
-        Object[] summary = invoiceRepository.summarizeCustomerSales(customerId);
+        List<Object[]> summaryRows = invoiceRepository.summarizeCustomerSales(customerId);
+        Object[] summary = summaryRows.isEmpty() ? null : summaryRows.getFirst();
         long count = summary == null || summary[0] == null ? 0 : ((Number) summary[0]).longValue();
         BigDecimal total = summary == null || summary[1] == null ? BigDecimal.ZERO : (BigDecimal) summary[1];
         BigDecimal paid = transactionService.getInvoicePaymentSummary(customerId);
-        return Map.of("invoiceCount", count, "invoiceTotal", total, "returnTotal", BigDecimal.ZERO, "paidTotal", paid);
+        return Map.of("invoiceCount", count, "invoiceTotal", total, "returnTotal", zero(stockReturnWasteRepository.sumReturnsForCustomer(customerId)), "returnCount", stockReturnWasteRepository.countByCustomerIdAndType(customerId, com.baba.enums.StockOperationType.RETURN), "paidTotal", paid);
     }
 
     private BigDecimal zero(BigDecimal value) { return value == null ? BigDecimal.ZERO : value; }
@@ -351,7 +355,7 @@ public class InvoiceService {
         for (var payment : request.getPayments()) {
             transactionService.createRetailTransaction(savedInvoice.getId(), payment);
         }
-        return savedInvoice;
+        return confirmInvoice(savedInvoice.getId());
     }
 
     @Transactional

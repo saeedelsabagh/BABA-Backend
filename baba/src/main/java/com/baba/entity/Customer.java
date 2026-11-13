@@ -7,9 +7,15 @@ import jakarta.validation.constraints.NotBlank;
 
 import java.math.BigDecimal;
 
+@org.hibernate.annotations.FilterDef(name="customerPrivacy", parameters=@org.hibernate.annotations.ParamDef(name="canSeePrivate",type=Boolean.class,resolver=com.baba.security.CustomerPrivacyAccess.class),autoEnabled=true,applyToLoadByKey=true)
+@org.hibernate.annotations.Filter(name="customerPrivacy", condition="(:canSeePrivate = true or ({alias}.admin_only = false))", deduceAliasInjectionPoints=false)
 @Entity
 @Table(name = "customers")
 public class Customer {
+    @Column(name="admin_only",nullable=false,columnDefinition="boolean not null default false")
+    private boolean adminOnly=false;
+    public boolean isAdminOnly(){return adminOnly;}
+    public void setAdminOnly(boolean value){this.adminOnly=value;}
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

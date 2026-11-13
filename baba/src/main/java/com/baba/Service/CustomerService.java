@@ -97,6 +97,10 @@ public class CustomerService {
         Customer customer = findCustomer(customerId);
         Customer updatedValues = convertToEntity(dto);
 
+        if(dto.getAdminOnly()!=null){
+            if(!com.baba.security.CustomerPrivacyAccess.isAdmin())throw new org.springframework.security.access.AccessDeniedException("تغيير خصوصية العميل متاح للأدمن فقط.");
+            customer.setAdminOnly(dto.getAdminOnly());
+        }
         customer.setName(updatedValues.getName());
         customer.setPhone(updatedValues.getPhone());
         customer.setAddress(updatedValues.getAddress());
@@ -166,7 +170,9 @@ public class CustomerService {
             );
         }
 
+        if(Boolean.TRUE.equals(dto.getAdminOnly()) && !com.baba.security.CustomerPrivacyAccess.isAdmin())throw new org.springframework.security.access.AccessDeniedException("خيار العميل الخاص متاح للأدمن فقط.");
         Customer customer = new Customer();
+        customer.setAdminOnly(Boolean.TRUE.equals(dto.getAdminOnly()));
         customer.setName(dto.getName().trim());
         customer.setPhone(dto.getPhone());
         customer.setAddress(dto.getAddress());
@@ -199,6 +205,7 @@ public class CustomerService {
 
         CustomerDTO dto = new CustomerDTO();
         dto.setId(customer.getId());
+        dto.setAdminOnly(customer.isAdminOnly());
         dto.setName(customer.getName());
         dto.setPhone(customer.getPhone());
         dto.setAddress(customer.getAddress());
