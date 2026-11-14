@@ -50,6 +50,21 @@ public class WarehouseStockController {
         return stockService.updateWarehouseStock(stockId, dto);
     }
 
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/api/warehouse-stocks/{stockId}/valuation-suppliers")
+    public List<WarehouseStockService.StockSupplierOption> getValuationSuppliers(@PathVariable Long stockId) {
+        return stockService.getValuationSuppliers(stockId);
+    }
+
+    public record ValuationSupplierRequest(Long supplierId, Long version) {}
+
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    @PutMapping("/api/warehouse-stocks/{stockId}/valuation-supplier")
+    public WarehouseStockDTO setValuationSupplier(@PathVariable Long stockId,
+            @RequestBody ValuationSupplierRequest request) {
+        return stockService.setValuationSupplier(stockId, request.supplierId(), request.version());
+    }
+
     @DeleteMapping("/api/warehouse-stocks/{stockId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteStock(@PathVariable Long stockId) {

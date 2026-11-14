@@ -12,6 +12,16 @@ public interface InventoryMovementRepository extends JpaRepository<InventoryMove
 
     List<InventoryMovement> findByWarehouseId(Long warehouseId);
 
+    @org.springframework.data.jpa.repository.Query("select movement from InventoryMovement movement " +
+            "join fetch movement.invoiceItem item join fetch item.invoice invoice " +
+            "where movement.warehouse.id = :warehouseId and movement.product.id in :productIds " +
+            "and movement.type = com.baba.enums.MovementType.IN " +
+            "and invoice.invoiceNumber like 'PUR-%' and item.active = true " +
+            "order by movement.createdAt desc, movement.id desc")
+    List<InventoryMovement> findPurchaseMovementsForWarehouse(
+            @org.springframework.data.repository.query.Param("warehouseId") Long warehouseId,
+            @org.springframework.data.repository.query.Param("productIds") List<Long> productIds);
+
     List<InventoryMovement> findByType(MovementType type);
 
     List<InventoryMovement> findByInvoiceItemId(Long invoiceItemId);

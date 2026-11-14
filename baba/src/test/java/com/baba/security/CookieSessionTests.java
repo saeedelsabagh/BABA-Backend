@@ -31,7 +31,7 @@ class CookieSessionTests {
   CookieManager jar=new CookieManager(null,CookiePolicy.ACCEPT_ALL);var browser=HttpClient.newBuilder().cookieHandler(jar).build();
   assertEquals(204,request(browser,"GET","/api/auth/session",null,null).statusCode());
   var credentials=Map.of("email",user.getEmail(),"password","Admin123");
-  assertEquals(403,request(browser,"POST","/api/auth/login",credentials,null).statusCode());
+  var deniedLogin=request(browser,"POST","/api/auth/login",credentials,null); assertEquals(403,deniedLogin.statusCode()); assertEquals("CSRF_INVALID",json.readTree(deniedLogin.body()).get("code").asText());
   var login=request(browser,"POST","/api/auth/login",credentials,csrf(browser));assertEquals(200,login.statusCode(),login.body());
   var view=json.readTree(login.body());assertFalse(view.has("token"));assertEquals(user.getId(),view.get("user").get("id").asLong());
   String expiry=view.get("expiresAt").asText();

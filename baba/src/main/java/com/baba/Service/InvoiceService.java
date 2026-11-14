@@ -294,6 +294,10 @@ public class InvoiceService {
         for (StockRequest stockRequest : stockRequests) {
             WarehouseStock stock = stockRequest.stock();
             stock.setQuantity(stock.getQuantity() + stockDelta(invoice.getDirection(), stockRequest.quantity()));
+            if (invoice.getDirection() == InvoiceDirection.PURCHASE && stock.getValuationSupplierId() == null
+                    && invoice.getCustomer() != null) {
+                stock.setValuationSupplierId(invoice.getCustomer().getId());
+            }
         }
 
         for (int i = 0; i < preparedItems.size(); i++) {
@@ -535,6 +539,10 @@ public class InvoiceService {
         for (StockRequest stockRequest : stockRequests) {
             WarehouseStock stock = stockRequest.stock();
             stock.setQuantity(stock.getQuantity() + stockDelta(invoice.getDirection(), stockRequest.quantity()));
+            if (invoice.getDirection() == InvoiceDirection.PURCHASE && stock.getValuationSupplierId() == null
+                    && invoice.getCustomer() != null) {
+                stock.setValuationSupplierId(invoice.getCustomer().getId());
+            }
         }
 
         for (int i = 0; i < preparedItems.size(); i++) {

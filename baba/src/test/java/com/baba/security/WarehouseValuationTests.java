@@ -1,0 +1,105 @@
+package com.baba.security;
+
+import com.baba.Service.WarehouseStockService;
+import com.baba.controller.WarehouseStockController;
+import com.baba.entity.*;
+import com.baba.enums.*;
+import com.baba.dto.WarehouseStockDTO;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.access.AccessDeniedException;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest
+@TestPropertySource(properties="spring.datasource.url=jdbc:h2:mem:warehouse_valuation_tests;MODE=MySQL;DB_CLOSE_DELAY=-1")
+class WarehouseValuationTests {
+    @Autowired EntityManager em;
+    @Autowired TransactionTemplate tx;
+    @Autowired WarehouseStockService stockService;
+    @Autowired WarehouseStockController stockController;
+
+    @AfterEach void clearRole() { SecurityContextHolder.clearContext(); }
+
+    private void role(String role) {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                "valuation-test", "", List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+    }
+
+    @Test void supplierPriceValuesStockAndEmployeeCannotReadValuation() {
+        Long[] ids = tx.execute(status -> {
+            Warehouse warehouse = new Warehouse(); warehouse.setName("Valuation warehouse"); em.persist(warehouse);
+            Customer supplier = new Customer(); supplier.setName("Valuation trader");
+            supplier.setCategory(CustomerCategory.BIG_WHOLESALE); em.persist(supplier);
+            Product explicit = product("A assigned product");
+            Product legacy = product("B old purchase product");
+            Product unknown = product("C unknown product");
+            price(supplier, explicit, "12.50");
+            price(supplier, legacy, "7.25");
+            stock(warehouse, explicit, 4, supplier.getId());
+            stock(warehouse, legacy, 3, null);
+            stock(warehouse, unknown, 2, null);
+
+            Invoice invoice = new Invoice(); invoice.setInvoiceNumber("PUR-VALUATION-TEST");
+            invoice.setCustomer(supplier); invoice.setDirection(InvoiceDirection.PURCHASE);
+            invoice.setType(InvoiceType.BIG_WHOLESALE); invoice.setStatus(InvoiceStatus.CONFIRMED);
+            em.persist(invoice);
+            InvoiceItem item = new InvoiceItem(); item.setInvoice(invoice); item.setProduct(legacy);
+            item.setProductName(legacy.getName()); item.setQuantity(3);
+            item.setUnitPrice(new BigDecimal("7.25")); item.setLineTotal(new BigDecimal("21.75"));
+            em.persist(item);
+            InventoryMovement movement = new InventoryMovement(); movement.setWarehouse(warehouse);
+            movement.setProduct(legacy); movement.setInvoiceItem(item); movement.setType(MovementType.IN);
+            movement.setQuantity(3); em.persist(movement);
+            em.flush();
+            return new Long[]{warehouse.getId(), supplier.getId(), explicit.getId()};
+        });
+
+        role("ADMIN");
+        List<WarehouseStockDTO> rows = stockService.getWarehouseItems(ids[0]);
+        assertEquals(3, rows.size());
+        assertEquals(0, rows.get(0).getStockValue().compareTo(new BigDecimal("50.00")));
+        assertEquals("Valuation trader", rows.get(0).getValuationSupplierName());
+        assertEquals(0, rows.get(1).getStockValue().compareTo(new BigDecimal("21.75")));
+        assertNull(rows.get(2).getStockValue());
+        assertEquals("SUPPLIER_REQUIRED", rows.get(2).getValuationStatus());
+
+        tx.executeWithoutResult(status -> em.createQuery("update CustomerPrice p set p.price = :price where p.product.id = :id")
+                .setParameter("price", new BigDecimal("15.00")).setParameter("id", ids[2]).executeUpdate());
+        assertEquals(0, stockService.getWarehouseItems(ids[0]).get(0).getStockValue()
+                .compareTo(new BigDecimal("60.00")));
+
+        role("EMPLOYEE");
+        rows = stockService.getWarehouseItems(ids[0]);
+        assertEquals(3, rows.size());
+        assertNull(rows.get(0).getPurchaseUnitCost());
+        assertNull(rows.get(0).getStockValue());
+        assertNull(rows.get(0).getValuationSupplierName());
+        assertNull(rows.get(0).getValuationSupplierId());
+        long stockId = rows.get(0).getId();
+        assertThrows(AccessDeniedException.class, () -> stockController.getValuationSuppliers(stockId));
+    }
+
+    private Product product(String name) {
+        Product product = new Product(); product.setName(name); em.persist(product); return product;
+    }
+    private void price(Customer supplier, Product product, String amount) {
+        CustomerPrice price = new CustomerPrice(); price.setCustomer(supplier); price.setProduct(product);
+        price.setPrice(new BigDecimal(amount)); em.persist(price);
+    }
+    private void stock(Warehouse warehouse, Product product, int quantity, Long supplierId) {
+        WarehouseStock stock = new WarehouseStock(); stock.setWarehouse(warehouse); stock.setProduct(product);
+        stock.setQuantity(quantity); stock.setValuationSupplierId(supplierId); em.persist(stock);
+    }
+}

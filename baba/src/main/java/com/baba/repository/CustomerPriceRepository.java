@@ -12,6 +12,8 @@ public interface CustomerPriceRepository extends JpaRepository<CustomerPrice, Lo
 
     List<CustomerPrice> findByProductId(Long productId);
 
+    List<CustomerPrice> findByProductIdInAndCustomerIdIn(List<Long> productIds, List<Long> customerIds);
+
     boolean existsByCustomerId(Long customerId);
 
     boolean existsByProductId(Long productId);

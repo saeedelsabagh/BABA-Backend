@@ -2,22 +2,30 @@ package com.baba.Service;
 
 import com.baba.dto.WarehouseStockDTO;
 import com.baba.entity.InventoryMovement;
+import com.baba.entity.CustomerPrice;
+import com.baba.security.CustomerPrivacyAccess;
 import com.baba.entity.Product;
 import com.baba.entity.Warehouse;
 import com.baba.entity.WarehouseStock;
 import com.baba.enums.MovementType;
+import com.baba.enums.CustomerCategory;
 import com.baba.exception.BusinessRuleException;
 import com.baba.exception.DuplicateResourceException;
 import com.baba.exception.ResourceNotFoundException;
 import com.baba.repository.InventoryMovementRepository;
 import com.baba.repository.ProductRepository;
+import com.baba.repository.CustomerPriceRepository;
 import com.baba.repository.WarehouseRepository;
 import com.baba.repository.WarehouseStockRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -27,17 +35,20 @@ public class WarehouseStockService {
     private final WarehouseRepository warehouseRepository;
     private final ProductRepository productRepository;
     private final InventoryMovementRepository movementRepository;
+    private final CustomerPriceRepository customerPriceRepository;
 
     public WarehouseStockService(
             WarehouseStockRepository stockRepository,
             WarehouseRepository warehouseRepository,
             ProductRepository productRepository,
-            InventoryMovementRepository movementRepository
+            InventoryMovementRepository movementRepository,
+            CustomerPriceRepository customerPriceRepository
     ) {
         this.stockRepository = stockRepository;
         this.warehouseRepository = warehouseRepository;
         this.productRepository = productRepository;
         this.movementRepository = movementRepository;
+        this.customerPriceRepository = customerPriceRepository;
     }
 
     @Transactional(readOnly = true)
@@ -49,10 +60,30 @@ public class WarehouseStockService {
             throw new ResourceNotFoundException("Warehouse not found: " + warehouseId);
         }
 
-        return stockRepository.findByWarehouseIdOrderByProductNameAsc(warehouseId)
-                .stream()
-                .map(this::convertToDTO)
-                .toList();
+        List<WarehouseStock> stocks = stockRepository.findByWarehouseIdOrderByProductNameAsc(warehouseId);
+        if (!CustomerPrivacyAccess.isAdmin()) {
+            return stocks.stream().map(stock -> convertToDTO(stock, null)).toList();
+        }
+        // Older stock rows do not have a supplier. Use the last active purchase in this warehouse.
+        List<Long> missingSupplierProductIds = stocks.stream()
+                .filter(stock -> stock.getValuationSupplierId() == null)
+                .map(stock -> stock.getProduct().getId()).toList();
+        Map<Long, Long> purchasedFrom = missingSupplierProductIds.isEmpty() ? Map.of() :
+                movementRepository.findPurchaseMovementsForWarehouse(warehouseId, missingSupplierProductIds).stream()
+                        .filter(m -> m.getInvoiceItem().getInvoice().getCustomer() != null)
+                        .collect(Collectors.toMap(m -> m.getProduct().getId(),
+                                m -> m.getInvoiceItem().getInvoice().getCustomer().getId(), (first, later) -> first));
+        List<Long> productIds = stocks.stream().map(s -> s.getProduct().getId()).distinct().toList();
+        List<Long> supplierIds = stocks.stream().map(s -> s.getValuationSupplierId() == null
+                        ? purchasedFrom.get(s.getProduct().getId()) : s.getValuationSupplierId())
+                .filter(id -> id != null).distinct().toList();
+        Map<PriceKey, CustomerPrice> prices = supplierIds.isEmpty() ? Map.of() :
+                customerPriceRepository.findByProductIdInAndCustomerIdIn(productIds, supplierIds).stream()
+                        .filter(this::eligibleSupplierPrice)
+                        .collect(Collectors.toMap(p -> new PriceKey(p.getProduct().getId(), p.getCustomer().getId()), Function.identity()));
+        return stocks.stream().map(stock -> convertToDTO(stock,
+                prices.get(new PriceKey(stock.getProduct().getId(), stock.getValuationSupplierId() == null
+                        ? purchasedFrom.get(stock.getProduct().getId()) : stock.getValuationSupplierId())))).toList();
     }
 
     public WarehouseStockDTO addProductToWarehouse(WarehouseStockDTO dto) {
@@ -184,11 +215,55 @@ public class WarehouseStockService {
         return stock;
     }
 
-    public WarehouseStockDTO convertToDTO(WarehouseStock stock) {
-        if (stock == null) {
-            return null;
-        }
+    @Transactional(readOnly = true)
+    public List<StockSupplierOption> getValuationSuppliers(Long stockId) {
+        WarehouseStock stock = stockRepository.findById(stockId)
+                .orElseThrow(() -> new ResourceNotFoundException("Warehouse stock not found: " + stockId));
+        return customerPriceRepository.findByProductId(stock.getProduct().getId()).stream()
+                .filter(this::eligibleSupplierPrice)
+                .map(price -> new StockSupplierOption(price.getCustomer().getId(),
+                        price.getCustomer().getName(), price.getPrice()))
+                .toList();
+    }
 
+    public WarehouseStockDTO setValuationSupplier(Long stockId, Long supplierId, Long version) {
+        WarehouseStock stock = stockRepository.findByIdForUpdate(stockId)
+                .orElseThrow(() -> new ResourceNotFoundException("Warehouse stock not found: " + stockId));
+        if (version == null || !version.equals(stock.getVersion())) {
+            throw new BusinessRuleException("Stock changed after it was loaded; refresh it before editing");
+        }
+        if (supplierId == null) {
+            stock.setValuationSupplierId(null);
+        } else {
+            CustomerPrice price = customerPriceRepository.findByCustomerIdAndProductId(supplierId, stock.getProduct().getId())
+                    .filter(this::eligibleSupplierPrice)
+                    .orElseThrow(() -> new BusinessRuleException("Supplier has no fixed price for this product"));
+            stock.setValuationSupplierId(price.getCustomer().getId());
+        }
+        stockRepository.flush();
+        return convertToDTO(stock);
+    }
+
+    private boolean eligibleSupplierPrice(CustomerPrice price) {
+        return price.getCustomer().getCategory() == CustomerCategory.BIG_WHOLESALE
+                && price.getCustomer().isVisible() && price.getCustomer().hasFixedPrices();
+    }
+
+    private record PriceKey(Long productId, Long supplierId) {}
+
+    public record StockSupplierOption(Long supplierId, String supplierName, BigDecimal price) {}
+
+    public WarehouseStockDTO convertToDTO(WarehouseStock stock) {
+        if (stock == null) return null;
+        if (!CustomerPrivacyAccess.isAdmin()) return convertToDTO(stock, null);
+        CustomerPrice price = stock.getValuationSupplierId() == null ? null :
+                customerPriceRepository.findByCustomerIdAndProductId(
+                        stock.getValuationSupplierId(), stock.getProduct().getId())
+                        .filter(this::eligibleSupplierPrice).orElse(null);
+        return convertToDTO(stock, price);
+    }
+
+    private WarehouseStockDTO convertToDTO(WarehouseStock stock, CustomerPrice price) {
         WarehouseStockDTO dto = new WarehouseStockDTO();
         dto.setId(stock.getId());
         dto.setWarehouseId(stock.getWarehouse().getId());
@@ -198,6 +273,16 @@ public class WarehouseStockService {
         dto.setProductCode(stock.getProduct().getCode());
         dto.setQuantity(stock.getQuantity());
         dto.setVersion(stock.getVersion());
+        if (!CustomerPrivacyAccess.isAdmin()) return dto;
+        if (price != null) {
+            dto.setValuationSupplierId(price.getCustomer().getId());
+            dto.setValuationSupplierName(price.getCustomer().getName());
+            dto.setPurchaseUnitCost(price.getPrice());
+            dto.setStockValue(price.getPrice().multiply(BigDecimal.valueOf(stock.getQuantity())));
+            dto.setValuationStatus("VALUED");
+        } else {
+            dto.setValuationStatus(stock.getValuationSupplierId() == null ? "SUPPLIER_REQUIRED" : "PRICE_UNAVAILABLE");
+        }
         return dto;
     }
 }

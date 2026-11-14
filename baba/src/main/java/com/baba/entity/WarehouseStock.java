@@ -31,6 +31,9 @@ public class WarehouseStock {
     @Version
     private Long version;
 
+    @Column(name = "valuation_supplier_id")
+    private Long valuationSupplierId;
+
     public WarehouseStock() {}
 
     public Long getId() {
@@ -49,6 +52,8 @@ public class WarehouseStock {
         return quantity;
     }
 
+    public Long getValuationSupplierId() { return valuationSupplierId; }
+    public void setValuationSupplierId(Long value) { this.valuationSupplierId = value; }
     public Long getVersion() {
         return version;
     }

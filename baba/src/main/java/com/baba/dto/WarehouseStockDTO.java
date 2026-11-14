@@ -27,7 +27,22 @@ public class WarehouseStockDTO {
 
     @DecimalMin(value = "0.00", message = "Unit price cannot be negative")
     private BigDecimal unitPrice;
+    private Long valuationSupplierId;
+    private String valuationSupplierName;
+    private BigDecimal purchaseUnitCost;
+    private BigDecimal stockValue;
+    private String valuationStatus;
 
+    public Long getValuationSupplierId() { return valuationSupplierId; }
+    public void setValuationSupplierId(Long value) { this.valuationSupplierId = value; }
+    public String getValuationSupplierName() { return valuationSupplierName; }
+    public void setValuationSupplierName(String value) { this.valuationSupplierName = value; }
+    public BigDecimal getPurchaseUnitCost() { return purchaseUnitCost; }
+    public void setPurchaseUnitCost(BigDecimal value) { this.purchaseUnitCost = value; }
+    public BigDecimal getStockValue() { return stockValue; }
+    public void setStockValue(BigDecimal value) { this.stockValue = value; }
+    public String getValuationStatus() { return valuationStatus; }
+    public void setValuationStatus(String value) { this.valuationStatus = value; }
     public Long getId() {
         return id;
     }
