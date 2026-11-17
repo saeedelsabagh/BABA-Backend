@@ -1,0 +1,57 @@
+package com.baba.backup;
+
+import javax.sql.DataSource;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import java.net.URI;
+import java.nio.file.Path;
+import java.time.Duration;
+
+@Configuration
+@EnableScheduling
+@ConditionalOnProperty(name = "app.backup.enabled", havingValue = "true")
+public class BackupModule {
+    @Bean
+    BackupSettings backupSettings(
+            @Value("${app.backup.directory:backups}") String directory,
+            @Value("${app.backup.mysqldump-path:}") String executable,
+            @Value("${spring.datasource.url}") String jdbcUrl,
+            @Value("${spring.datasource.username}") String username,
+            @Value("${spring.datasource.password}") String password,
+            @Value("${R2_ENDPOINT:}") String endpoint,
+            @Value("${R2_ACCESS_KEY_ID:}") String accessKey,
+            @Value("${R2_SECRET_ACCESS_KEY:}") String secretKey,
+            @Value("${R2_BUCKET_NAME:baba}") String bucket,
+            @Value("${R2_REGION:auto}") String region,
+            @Value("${app.backup.retention:7}") int retention,
+            @Value("${app.backup.timeout-minutes:30}") long timeoutMinutes) {
+        if (executable.isBlank()) throw new IllegalArgumentException("Configure MYSQLDUMP_PATH before enabling backups");
+        return new BackupSettings(Path.of(directory).toAbsolutePath(), Path.of(executable).toAbsolutePath(),
+                jdbcUrl, username, password, endpoint, accessKey, secretKey, bucket, region,
+                retention, Duration.ofMinutes(timeoutMinutes));
+    }
+
+    @Bean(destroyMethod = "close")
+    S3Client backupS3Client(BackupSettings settings) {
+        return S3Client.builder().endpointOverride(URI.create(settings.endpoint()))
+                .region(Region.of(settings.region()))
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create(settings.accessKey(), settings.secretKey())))
+                .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true)
+                        .chunkedEncodingEnabled(false).build()).build();
+    }
+
+    @Bean BackupStore backupStore(S3Client s3, BackupSettings settings) { return new R2BackupStore(s3, settings.bucket(), settings.directory()); }
+    @Bean BackupLock backupLock(DataSource dataSource) { return new MysqlBackupLock(dataSource); }
+    @Bean BackupService backupService(BackupSettings settings, BackupStore store, BackupLock lock) {
+        return new BackupService(settings, new MysqlDump(settings), store, lock);
+    }
+}

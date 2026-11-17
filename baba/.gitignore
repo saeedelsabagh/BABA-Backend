@@ -6,3 +6,5 @@ target/
 uploads/
 .env.*
 !.env.example
+
+backups/

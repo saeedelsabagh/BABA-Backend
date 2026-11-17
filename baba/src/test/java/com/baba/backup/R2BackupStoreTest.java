@@ -1,0 +1,143 @@
+package com.baba.backup;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+import java.io.RandomAccessFile;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CreateMultipartUploadResponse;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Object;
+import software.amazon.awssdk.services.s3.model.UploadPartRequest;
+import software.amazon.awssdk.services.s3.model.UploadPartResponse;
+
+class R2BackupStoreTest {
+    @TempDir Path temp;
+    private static final String NAME = "baba-20260101T030000Z-00000000000000000000000000000000.sql.gz";
+    private static final String KEY = BackupService.PREFIX + NAME;
+
+    private static void heads(S3Client client, long size) {
+        when(client.headObject(any(HeadObjectRequest.class))).thenAnswer(invocation -> {
+            HeadObjectRequest request = invocation.getArgument(0);
+            return request.key().startsWith(R2BackupStore.VERIFIED_PREFIX)
+                    ? HeadObjectResponse.builder().contentLength(8L).metadata(Map.of("size", Long.toString(size))).build()
+                    : HeadObjectResponse.builder().contentLength(size).build();
+        });
+    }
+
+    @Test void smallUploadRequiresDataAndMarkerVerificationWithoutPublicAcl() throws Exception {
+        S3Client client = mock(S3Client.class);
+        Path file = Files.writeString(temp.resolve("dump.sql.gz"), "compressed");
+        heads(client, Files.size(file));
+        new R2BackupStore(client, "baba", temp).uploadAndVerify(KEY, file, Files.size(file));
+        ArgumentCaptor<PutObjectRequest> requests = ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(client, times(2)).putObject(requests.capture(), any(RequestBody.class));
+        assertEquals(KEY, requests.getAllValues().get(0).key());
+        assertEquals(R2BackupStore.VERIFIED_PREFIX + NAME + ".ok", requests.getAllValues().get(1).key());
+        assertTrue(requests.getAllValues().stream().allMatch(request -> request.acl() == null));
+        verify(client, times(2)).headObject(any(HeadObjectRequest.class));
+    }
+
+    @Test void mismatchedCloudSizeNeverWritesSuccessMarker() throws Exception {
+        S3Client client = mock(S3Client.class);
+        Path file = Files.writeString(temp.resolve("dump.sql.gz"), "compressed");
+        when(client.headObject(any(HeadObjectRequest.class)))
+                .thenReturn(HeadObjectResponse.builder().contentLength(1L).build());
+        assertThrows(IllegalStateException.class, () ->
+                new R2BackupStore(client, "baba", temp).uploadAndVerify(KEY, file, Files.size(file)));
+        verify(client, times(1)).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+    }
+
+    @Test void multipartCompletesThenVerifiesAndMarksSuccess() throws Exception {
+        S3Client client = mock(S3Client.class);
+        Path file = temp.resolve("large.sql.gz");
+        try (RandomAccessFile random = new RandomAccessFile(file.toFile(), "rw")) {
+            random.setLength(6L * 1024 * 1024);
+            random.seek(0); random.write(11);
+            random.seek(5L * 1024 * 1024); random.write(22);
+        }
+        long size = Files.size(file);
+        when(client.createMultipartUpload(any(CreateMultipartUploadRequest.class)))
+                .thenReturn(CreateMultipartUploadResponse.builder().uploadId("upload-1").build());
+        when(client.uploadPart(any(UploadPartRequest.class), any(RequestBody.class)))
+                .thenAnswer(invocation -> {
+                    UploadPartRequest request = invocation.getArgument(0);
+                    RequestBody body = invocation.getArgument(1);
+                    try (var stream = body.contentStreamProvider().newStream()) {
+                        byte[] bytes = stream.readAllBytes();
+                        assertEquals(request.contentLength(), bytes.length);
+                        assertEquals(request.partNumber() == 1 ? 11 : 22, bytes[0]);
+                    }
+                    return UploadPartResponse.builder().eTag("etag").build();
+                });
+        heads(client, size);
+        new R2BackupStore(client, "baba", temp, 5L * 1024 * 1024).uploadAndVerify(KEY, file, size);
+        verify(client, times(2)).uploadPart(any(UploadPartRequest.class), any(RequestBody.class));
+        verify(client).completeMultipartUpload(any(CompleteMultipartUploadRequest.class));
+        verify(client, never()).abortMultipartUpload(any(AbortMultipartUploadRequest.class));
+        verify(client).putObject(argThat((PutObjectRequest request) -> request.key().startsWith(R2BackupStore.VERIFIED_PREFIX)), any(RequestBody.class));
+        long overFiveGiB = 5L * 1024 * 1024 * 1024 + 1;
+        long partSize = new R2BackupStore(client, "baba", temp).partSizeFor(overFiveGiB);
+        assertTrue((overFiveGiB + partSize - 1) / partSize > 1);
+        assertTrue((overFiveGiB + partSize - 1) / partSize <= 10_000);
+    }
+
+    @Test void failedMultipartAbortsAndDoesNotMarkSuccess() throws Exception {
+        S3Client client = mock(S3Client.class);
+        Path file = temp.resolve("large.sql.gz");
+        try (RandomAccessFile random = new RandomAccessFile(file.toFile(), "rw")) { random.setLength(6L * 1024 * 1024); }
+        when(client.createMultipartUpload(any(CreateMultipartUploadRequest.class)))
+                .thenReturn(CreateMultipartUploadResponse.builder().uploadId("upload-2").build());
+        when(client.uploadPart(any(UploadPartRequest.class), any(RequestBody.class)))
+                .thenThrow(new IllegalStateException("upload failed"));
+        assertThrows(IllegalStateException.class, () ->
+                new R2BackupStore(client, "baba", temp, 5L * 1024 * 1024).uploadAndVerify(KEY, file, Files.size(file)));
+        verify(client).abortMultipartUpload(any(AbortMultipartUploadRequest.class));
+        verify(client, never()).completeMultipartUpload(any(CompleteMultipartUploadRequest.class));
+        verify(client, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+    }
+
+    @Test void retentionListingIgnoresUnmarkedObjects() {
+        S3Client client = mock(S3Client.class);
+        String marker = R2BackupStore.VERIFIED_PREFIX + NAME + ".ok";
+        when(client.listObjectsV2(any(ListObjectsV2Request.class))).thenAnswer(invocation -> {
+            ListObjectsV2Request request = invocation.getArgument(0);
+            return request.prefix().equals(R2BackupStore.VERIFIED_PREFIX)
+                    ? ListObjectsV2Response.builder().contents(S3Object.builder().key(marker).build()).build()
+                    : ListObjectsV2Response.builder().contents(
+                            S3Object.builder().key(KEY).size(10L).build(),
+                            S3Object.builder().key(BackupService.PREFIX + "baba-20260102T030000Z-00000000000000000000000000000000.sql.gz").size(10L).build()).build();
+        });
+        heads(client, 10L);
+        assertEquals(List.of(KEY), new R2BackupStore(client, "baba", temp).listKeys());
+    }
+
+    @Test void legacyCloudBackupIsMarkedOnlyWhenCompletedLocalCopyMatches() throws Exception {
+        S3Client client = mock(S3Client.class);
+        Files.writeString(temp.resolve(NAME), "ten-bytes!");
+        when(client.listObjectsV2(any(ListObjectsV2Request.class))).thenAnswer(invocation -> {
+            ListObjectsV2Request request = invocation.getArgument(0);
+            return request.prefix().equals(R2BackupStore.VERIFIED_PREFIX)
+                    ? ListObjectsV2Response.builder().build()
+                    : ListObjectsV2Response.builder().contents(S3Object.builder().key(KEY).size(10L).build()).build();
+        });
+        heads(client, 10L);
+        assertEquals(List.of(KEY), new R2BackupStore(client, "baba", temp).listKeys());
+        verify(client).putObject(argThat((PutObjectRequest request) -> request.key().startsWith(R2BackupStore.VERIFIED_PREFIX)), any(RequestBody.class));
+    }
+}
