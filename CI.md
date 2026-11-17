@@ -1,8 +1,8 @@
 # Backend CI
 
-The GitHub Actions workflow in `.github/workflows/backend-ci.yml` runs Maven `verify` on every push to `main` and every pull request targeting `main`. It also covers `master` while that is the backend repository's current branch. It uses Java 21 and has read-only repository permission. It does not receive production secrets, connect to a VPS, or deploy anything. The job stops after build and tests.
+The GitHub Actions workflow in `.github/workflows/backend-ci.yml` runs Maven Wrapper 3.10.0 `clean verify` on every push and pull request. It uses Java 21 and has read-only repository permission. It does not receive production secrets, connect to a VPS, or deploy anything. The job stops after build and tests.
 
-The backend repository currently uses `master` locally. Once the default branch moves to `main`, the extra `master` trigger can be removed.
+The workflow runs from the repository root and builds the `baba` module with Java 21.
 
 ## Future deployment design (inactive)
 
