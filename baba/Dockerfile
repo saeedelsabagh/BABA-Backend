@@ -1,11 +1,29 @@
-FROM maven:3.9-eclipse-temurin-21 AS build
-WORKDIR /app
-COPY pom.xml .
+FROM maven:3.10.0-eclipse-temurin-21-noble AS build
+WORKDIR /build
+COPY pom.xml ./
 COPY src ./src
-RUN mvn -B -DskipTests package
+RUN mvn -B -ntp clean package \
+    && set -- target/*.jar \
+    && if [ ! -f "$1" ]; then \
+         echo >&2 'Expected exactly one built JAR in target/, found 0'; \
+         exit 1; \
+       elif [ "$#" -ne 1 ]; then \
+         echo >&2 "Expected exactly one built JAR in target/, found $#"; \
+         exit 1; \
+       fi \
+    && cp "$1" /build/app.jar
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:21-jre-noble
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends mysql-client passwd \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=build /app/target/baba-0.0.1-SNAPSHOT.jar app.jar
+RUN groupadd --gid 10001 baba \
+    && useradd --uid 10001 --gid 10001 --home-dir /app --no-create-home --shell /usr/sbin/nologin baba \
+    && mkdir -p /app/uploads/transactions /app/backups \
+    && chown -R 10001:10001 /app
+COPY --from=build --chown=10001:10001 /build/app.jar /app/app.jar
+USER 10001:10001
+ENV MYSQLDUMP_PATH=/usr/bin/mysqldump
 EXPOSE 8081
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
