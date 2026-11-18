@@ -12,9 +12,10 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @Configuration @EnableMethodSecurity
 public class SecurityConfig {
  @Bean PasswordEncoder passwordEncoder(){return new BCryptPasswordEncoder(12);}
- @Bean SecurityFilterChain securityFilterChain(HttpSecurity http,JwtService jwt,UserRepository users,SecurityExceptionHandler errors,SessionCookie cookies,@org.springframework.beans.factory.annotation.Value("${app.security.auth-attempts-per-minute:10}") int attempts)throws Exception{
+ @Bean SecurityFilterChain securityFilterChain(HttpSecurity http,JwtService jwt,UserRepository users,SecurityExceptionHandler errors,SessionCookie cookies,@org.springframework.beans.factory.annotation.Value("${app.security.auth-attempts-per-minute:10}") int attempts,@org.springframework.beans.factory.annotation.Value("${app.security.cookie-secure:false}") boolean secureCookie)throws Exception{
   var csrfRepository=new org.springframework.security.web.csrf.CookieCsrfTokenRepository();
   csrfRepository.setCookieName("BABA_CSRF");csrfRepository.setCookiePath("/api");csrfRepository.setHeaderName("X-CSRF-TOKEN");
+  csrfRepository.setCookieCustomizer(cookie -> cookie.secure(secureCookie));
   http.csrf(c->c.csrfTokenRepository(csrfRepository)
     .csrfTokenRequestHandler(new org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler())
     .ignoringRequestMatchers(req->req.getHeader("Authorization")!=null && req.getHeader("Authorization").startsWith("Bearer ") && SessionCookie.read(req)==null))
