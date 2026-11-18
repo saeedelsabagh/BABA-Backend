@@ -121,32 +121,8 @@ public class CustomerService {
 
     public void delete(Long customerId) {
         Customer customer = findCustomer(customerId);
-        List<Invoice> customerInvoices = invoiceRepository.findByCustomerId(customerId);
-        List<Long> invoiceIds = customerInvoices.stream().map(Invoice::getId).toList();
-
-        transactionService.deleteTransactionsForCustomer(customerId, invoiceIds);
-
-        List<Receipt> receipts = new java.util.ArrayList<>(
-                receiptRepository.findByCustomerId(customerId)
-        );
-        for (Long invoiceId : invoiceIds) {
-            for (Receipt receipt : receiptRepository.findByInvoiceId(invoiceId)) {
-                if (receipts.stream().noneMatch(existing -> existing.getId().equals(receipt.getId()))) {
-                    receipts.add(receipt);
-                }
-            }
-        }
-        receiptRepository.deleteAll(receipts);
-        receiptRepository.flush();
-
-        customerPriceRepository.deleteAll(
-                customerPriceRepository.findByCustomerId(customerId)
-        );
-        invoiceService.deleteInvoicesForCustomer(customerId);
-        stockReturnWasteService.detachCustomer(customerId);
-        jdbcTemplate.update("DELETE FROM accounting_entries WHERE customer_id = ?", customerId);
-        customerRepository.delete(customer);
-        customerRepository.flush();
+        customer.setVisible(false);
+        customerRepository.save(customer);
     }
 
     public CustomerDTO restore(Long customerId) {

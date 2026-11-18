@@ -11,7 +11,9 @@ Set these environment variables on the backend process (or in the ignored `.env.
 | `BABA_BACKUP_ENABLED` | Enable scheduled and manual backups | `false` |
 | `MYSQLDUMP_PATH` | Absolute path to the `mysqldump` executable | Required when enabled |
 | `BABA_BACKUP_DIR` | Local backup directory; use a protected persistent volume | `backups` |
-| `BABA_BACKUP_CRON` | Spring six-field cron expression | `0 0 3 * * *` |
+| `BABA_BACKUP_CRON` | Spring six-field cron expression | `0 0 23 * * *` |
+| `BABA_BACKUP_SCHEDULE_ENABLED` | Enable scheduled backups only after a successful manual backup and restore test | `false` |
+| `BABA_BACKUP_MANAGEMENT_ENABLED` | Enable admin device/download APIs after applying `backup-management-schema.sql` | `false` |
 | `BABA_BACKUP_ZONE` | Time zone for the schedule | `Africa/Cairo` |
 | `BABA_BACKUP_RETENTION` | Number of successful backups to keep in **each** location | `7` |
 | `BABA_BACKUP_TIMEOUT_MINUTES` | Maximum dump process duration | `30` |
@@ -27,11 +29,23 @@ Examples: `MYSQLDUMP_PATH=/usr/bin/mysqldump` on Linux or `MYSQLDUMP_PATH=C:\\Pr
 
 ## Run and inspect
 
-The scheduler starts daily at 03:00 in `BABA_BACKUP_ZONE` by default. Only one job runs at a time, including across app instances that use the same MySQL server. To run manually, send `POST /api/admin/backups` with an ADMIN bearer token. Check `GET /api/admin/backups/status` for the most recent result. Both endpoints are ADMIN-only. An in-progress duplicate returns HTTP 409. The status endpoint returns HTTP 204 before any run in the current process.
+The scheduler is disabled by default. After a successful manual backup and disposable-database restore test, set `BABA_BACKUP_SCHEDULE_ENABLED=true`; it then runs daily at 23:00 Africa/Cairo by default. Only one job runs at a time, including across app instances that use the same MySQL server. To run manually, send `POST /api/admin/backups` with an ADMIN bearer token. Check `GET /api/admin/backups/status` for the most recent result. Both endpoints are ADMIN-only. An in-progress duplicate returns HTTP 409. The status endpoint returns HTTP 204 before any run in the current process.
 
 `RUNNING` means a job is active. `SUCCESS` means local and R2 copies were verified. `PARTIAL` means a valid local file remains in `pending/` but cloud upload or local finalization failed. `FAILED` means the dump/validation failed; old backups remain. Retention errors are reported in the successful result and logs, and the next successful run retries cleanup. Status is kept in memory and resets when the app restarts.
 
 Successful local files are in `BABA_BACKUP_DIR`; partial backups are in its `pending/` subdirectory. Successful R2 data objects are under `backups/full/`, with verification markers under `backups/verified/`. Unmarked uploads are excluded from retention. Large files use multipart upload; incomplete multipart uploads are aborted. Legacy objects are marked only when a matching completed local file exists. Only names matching `baba-YYYYMMDDTHHMMSSZ-<32 lowercase hex>.sql.gz` are eligible for cleanup. After a successful upload and verification, local and R2 cleanup each keep the newest configured count. They run independently, so failure in one does not block the other. Partial local backups are never removed automatically; inspect and remove them manually after recovery.
+
+## Admin backup management
+
+Apply `backup-management-schema.sql` to the BABA MySQL database only after taking a verified backup. It creates only `backup_devices` and `backup_downloads`; it does not alter existing tables or rows. Set `BABA_BACKUP_MANAGEMENT_ENABLED=true` only after applying the SQL. Set frontend `VITE_BACKUP_MANAGEMENT_ENABLED=true` and rebuild only when the backend API is ready. Keep the scheduler disabled until a manual full backup, R2 verification, and disposable-database restoration test succeed.
+
+For VPS Compose, use the existing external `baba-network`; the existing MySQL container must be attached to it. Put `BABA_DB_URL=jdbc:mysql://mysql-baba:3306/baba` and the required database, JWT, and R2 values in the untracked `.env.docker` file, adjusting the database name only if the existing VPS schema differs. Set `BABA_UPLOADS_HOST_DIR` to the absolute path of the **existing** persistent uploads directory in the Compose shell environment, or pass it with `docker compose --env-file .env.docker ...`; `env_file:` alone does not interpolate Compose mount paths. Backups bind to `/opt/backups`. Verify the uploads directory contains the current files, verify `/opt/backups` exists, and grant UID:GID `10001:10001` write access before starting; bind mounts do not inherit image directory ownership. Compose refuses to create missing host paths. No MySQL service, database, or Docker volume is defined here.
+
+The migration preserves device and download history when an admin is deleted: the live `admin_user_id` becomes `NULL`, while immutable `original_admin_user_id` remains for audit. Devices whose admin was deleted cannot authenticate through the existing lookup. The download foreign key restricts deleting a device that still has download history. This SQL is not applied automatically by Docker or Spring Boot.
+
+All endpoints below are under `/api/admin/backups`, require an authenticated ADMIN, and use the existing cookie session and CSRF protection for state-changing requests. `GET /` lists verified R2 backups and whether a matching local copy exists. `POST /devices` registers this browser using an HttpOnly opaque device cookie. `PUT /devices/me` sets `{ "autoDownload": true|false }`. `GET /pending` returns only retained backups not yet completed on this device. `POST /{name}/claim` reserves one download; `GET /{name}/download` requires the returned claim in `X-BABA-Backup-Claim`; `POST /{name}/complete` records completion only after streaming finished and the browser reports the verified size and SHA-256. `DELETE /{name}/claim` releases a failed download. A unique database key and claim prevent a completed backup from being downloaded twice on the same registered browser. Clearing browser cookies creates a new device identity.
+
+The frontend polls while an ADMIN has the site open, immediately on return, and saves automatically only after the ADMIN explicitly chooses a writable directory and enables the option. Browser filesystem permission can be revoked or expire; in that case, pending backups stay visible. File System Access API support and HTTPS are required for verified local saves; set `SESSION_COOKIE_SECURE=true` behind HTTPS. Backups older than the 7 retained copies cannot be offered to an admin who was offline longer than the retention window. R2 credentials and object URLs stay on the backend; never expose the bucket publicly.
 
 ## Restore from a local file
 

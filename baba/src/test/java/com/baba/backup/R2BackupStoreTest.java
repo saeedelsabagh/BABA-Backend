@@ -49,6 +49,8 @@ class R2BackupStoreTest {
         verify(client, times(2)).putObject(requests.capture(), any(RequestBody.class));
         assertEquals(KEY, requests.getAllValues().get(0).key());
         assertEquals(R2BackupStore.VERIFIED_PREFIX + NAME + ".ok", requests.getAllValues().get(1).key());
+        String expectedHash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
+        assertEquals(expectedHash, requests.getAllValues().get(1).metadata().get("sha256"));
         assertTrue(requests.getAllValues().stream().allMatch(request -> request.acl() == null));
         verify(client, times(2)).headObject(any(HeadObjectRequest.class));
     }

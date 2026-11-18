@@ -1,6 +1,7 @@
 package com.baba.controller;
 
 import com.baba.Service.WarehouseStockService;
+import com.baba.Service.WarehouseProductCreationService;
 import com.baba.dto.WarehouseStockDTO;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -20,9 +21,12 @@ import java.util.List;
 public class WarehouseStockController {
 
     private final WarehouseStockService stockService;
+    private final WarehouseProductCreationService productCreationService;
 
-    public WarehouseStockController(WarehouseStockService stockService) {
+    public WarehouseStockController(WarehouseStockService stockService,
+            WarehouseProductCreationService productCreationService) {
         this.stockService = stockService;
+        this.productCreationService = productCreationService;
     }
 
     @GetMapping("/api/warehouses/{warehouseId}/items")
@@ -36,10 +40,17 @@ public class WarehouseStockController {
     @ResponseStatus(HttpStatus.CREATED)
     public WarehouseStockDTO addProductToWarehouse(
             @PathVariable Long warehouseId,
-            @Valid @RequestBody WarehouseStockDTO dto
+            @RequestBody WarehouseStockDTO dto
     ) {
         dto.setWarehouseId(warehouseId);
         return stockService.addProductToWarehouse(dto);
+    }
+
+    @PostMapping("/api/warehouses/{warehouseId}/products")
+    @ResponseStatus(HttpStatus.CREATED)
+    public WarehouseStockDTO createProductAndStock(@PathVariable Long warehouseId,
+            @RequestBody WarehouseProductCreationService.CreateRequest request) {
+        return productCreationService.create(warehouseId, request);
     }
 
     @PutMapping("/api/warehouse-stocks/{stockId}")

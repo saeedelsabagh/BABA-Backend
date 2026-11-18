@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
 import java.math.BigDecimal;
 public interface TransactionRepository extends JpaRepository<Transaction, Long> {
 
-    List<Transaction> findByPaymentMethodNotOrderByCreatedAtDesc(PaymentMethod paymentMethod);
+    List<Transaction> findAllByOrderByCreatedAtDesc();
 
     List<Transaction> findByCustomerId(Long customerId);
 
@@ -41,8 +41,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
                                             @Param("type") TransactionType type);
 
     @Query("select t from Transaction t left join t.customer c " +
-            "where t.paymentMethod <> com.baba.enums.PaymentMethod.CASH " +
-            "and (:keyword = '' or lower(coalesce(c.name, '')) like lower(concat('%', :keyword, '%')) " +
+            "where (:keyword = '' or lower(coalesce(c.name, '')) like lower(concat('%', :keyword, '%')) " +
             "or lower(coalesce(t.reference, '')) like lower(concat('%', :keyword, '%')) " +
             "or lower(coalesce(t.notes, '')) like lower(concat('%', :keyword, '%'))) " +
             "and (:paymentMethod is null or t.paymentMethod = :paymentMethod) " +

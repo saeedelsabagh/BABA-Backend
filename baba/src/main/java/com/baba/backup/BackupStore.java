@@ -3,6 +3,9 @@ package com.baba.backup;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.io.UncheckedIOException;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
@@ -25,6 +28,7 @@ import software.amazon.awssdk.services.s3.model.CompletedPart;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
@@ -32,9 +36,12 @@ import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.model.UploadPartRequest;
 
 interface BackupStore {
+    record VerifiedObject(long sizeBytes, String sha256) {}
     void uploadAndVerify(String key, Path file, long size);
     List<String> listKeys();
     void delete(String key);
+    default VerifiedObject describe(String key) { throw new UnsupportedOperationException(); }
+    default InputStream open(String key) { throw new UnsupportedOperationException(); }
 }
 
 final class R2BackupStore implements BackupStore {
@@ -66,7 +73,7 @@ final class R2BackupStore implements BackupStore {
                 .contentType("application/gzip").build(), RequestBody.fromFile(file));
         verifyObject(key, size);
         // This marker is the commit record. Unmarked objects are never counted by retention.
-        markVerified(key, size);
+        markVerified(key, size, checksum(file));
     }
 
     private void multipartUpload(String key, Path file, long size) {
@@ -131,13 +138,22 @@ final class R2BackupStore implements BackupStore {
         if (remote != size) throw new IllegalStateException("Uploaded backup size verification failed");
     }
 
-    private void markVerified(String key, long size) {
+    private static String checksum(Path file) {
+        try (InputStream input = Files.newInputStream(file)) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[1024 * 1024];
+            for (int n; (n = input.read(buffer)) != -1;) digest.update(buffer, 0, n);
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (IOException | NoSuchAlgorithmException error) { throw new IllegalStateException("Backup checksum failed", error); }
+    }
+
+    private void markVerified(String key, long size, String sha256) {
         String marker = markerKey(key);
         s3.putObject(PutObjectRequest.builder().bucket(bucket).key(marker)
-                .metadata(Map.of("size", Long.toString(size))).build(), RequestBody.fromString("verified"));
-        String recordedSize = s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(marker)
-                .build()).metadata().get("size");
-        if (!Long.toString(size).equals(recordedSize)) throw new IllegalStateException("Backup verification marker failed");
+                .metadata(Map.of("size", Long.toString(size), "sha256", sha256)).build(), RequestBody.fromString("verified"));
+        Map<String, String> metadata = s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(marker)
+                .build()).metadata();
+        if (!Long.toString(size).equals(metadata.get("size"))) throw new IllegalStateException("Backup verification marker failed");
     }
 
     private static String markerKey(String key) {
@@ -177,7 +193,7 @@ final class R2BackupStore implements BackupStore {
                 try {
                     if (Files.isRegularFile(local, LinkOption.NOFOLLOW_LINKS) && Files.size(local) == object.size()) {
                         verifyObject(key, object.size());
-                        markVerified(key, object.size());
+                        markVerified(key, object.size(), checksum(local));
                         verified.add(key);
                     }
                 } catch (IOException error) { throw new UncheckedIOException(error); }
@@ -201,5 +217,24 @@ final class R2BackupStore implements BackupStore {
     @Override public void delete(String key) {
         s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
         s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(markerKey(key)).build());
+    }
+
+    @Override public VerifiedObject describe(String key) {
+        if (!key.startsWith(BackupService.PREFIX)
+                || !BackupService.isBackupName(key.substring(BackupService.PREFIX.length())))
+            throw new IllegalArgumentException("Invalid backup key");
+        Map<String, String> metadata = s3.headObject(HeadObjectRequest.builder().bucket(bucket)
+                .key(markerKey(key)).build()).metadata();
+        long size = Long.parseLong(metadata.get("size"));
+        if (size <= 0) throw new IllegalStateException("Invalid backup size");
+        verifyObject(key, size);
+        String sha = metadata.get("sha256");
+        if (sha != null && !sha.matches("[0-9a-f]{64}")) throw new IllegalStateException("Invalid backup checksum");
+        return new VerifiedObject(size, sha);
+    }
+
+    @Override public InputStream open(String key) {
+        describe(key);
+        return s3.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build());
     }
 }

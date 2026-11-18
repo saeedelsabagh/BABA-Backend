@@ -61,7 +61,7 @@ public class TransactionService {
 
     @Transactional(readOnly = true)
     public List<TransactionDTO> getAllElectronicTransactions() {
-        return transactionRepository.findByPaymentMethodNotOrderByCreatedAtDesc(PaymentMethod.CASH)
+        return transactionRepository.findAllByOrderByCreatedAtDesc()
                 .stream()
                 .map(this::convertToDTO)
                 .toList();
@@ -141,9 +141,6 @@ public class TransactionService {
 
     @Transactional
     public TransactionDTO createElectronicTransaction(TransactionDTO request, MultipartFile receipt) {
-        if (request.getPaymentMethod() == null || request.getPaymentMethod() == PaymentMethod.CASH) {
-            throw new BusinessRuleException("The general transactions page only accepts electronic payments");
-        }
         return saveTransaction(request, receipt);
     }
 
@@ -192,11 +189,8 @@ public class TransactionService {
             TransactionDTO request,
             MultipartFile receipt
     ) {
-        if (request == null || request.getPaymentMethod() == null
-                || request.getPaymentMethod() == PaymentMethod.CASH) {
-            throw new BusinessRuleException(
-                    "The general transactions page only accepts electronic payments"
-            );
+        if (request == null) {
+            throw new BusinessRuleException("Transaction data is required");
         }
         return updateTransaction(transactionId, null, request, receipt);
     }
@@ -218,11 +212,6 @@ public class TransactionService {
     @Transactional
     public void deleteElectronicTransaction(Long transactionId) {
         Transaction transaction = findTransaction(transactionId);
-        if (transaction.getPaymentMethod() == PaymentMethod.CASH) {
-            throw new BusinessRuleException(
-                    "Cash transactions are managed from the customer transactions page"
-            );
-        }
         deleteTransaction(transaction);
     }
 
@@ -355,13 +344,6 @@ public class TransactionService {
                 || !requiredCustomerId.equals(existing.getCustomer().getId()))) {
             throw new ResourceNotFoundException(
                     "Transaction not found for customer: " + requiredCustomerId
-            );
-        }
-        if (requiredCustomerId == null
-                && (existing.getPaymentMethod() == PaymentMethod.CASH
-                || request.getPaymentMethod() == PaymentMethod.CASH)) {
-            throw new BusinessRuleException(
-                    "The general transactions page only accepts electronic payments"
             );
         }
         if (request.getPaymentMethod() == PaymentMethod.OTHER
@@ -563,7 +545,8 @@ public class TransactionService {
         Transaction transaction = new Transaction();
         transaction.setType(request.getType());
         transaction.setPaymentMethod(request.getPaymentMethod());
-        transaction.setPaymentMethodDetails(trimToNull(request.getPaymentMethodDetails()));
+        transaction.setPaymentMethodDetails(request.getPaymentMethod() == PaymentMethod.OTHER
+                ? trimToNull(request.getPaymentMethodDetails()) : null);
         transaction.setAmount(request.getAmount());
         transaction.setCreatedAt(request.getCreatedAt() == null
                 ? LocalDateTime.now()

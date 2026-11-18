@@ -39,6 +39,38 @@ class SecurityIntegrationTests {
  private JsonNode createCode(String admin,String label)throws Exception{
   var response=call("POST","/api/admin/registration-codes",admin,Map.of("label",label));assertEquals(201,response.statusCode(),response.body());return body(response);
  }
+ @Test void adminCanHideAndRestoreCustomerWhileWorkerCannotDeleteAndStockEndpointAcceptsPathWarehouse()throws Exception{
+  var administrator=users.saveAndFlush(new User("Fix admin","fix-admin@example.test",passwords.encode("Admin123"),Role.ADMIN));
+  var employee=users.saveAndFlush(new User("Fix worker","fix-worker@example.test",passwords.encode("Work1234"),Role.EMPLOYEE));
+  String admin=jwt.issue(administrator),worker=jwt.issue(employee);
+  long customerId=body(call("POST","/api/customers",admin,Map.of("name","ARCHIVE-PROOF","category","MEDIUM_WHOLESALE"))).get("id").asLong();
+  assertEquals(403,call("DELETE","/api/customers/"+customerId,worker,null).statusCode());
+  assertEquals(204,call("DELETE","/api/customers/"+customerId,admin,null).statusCode());
+  assertFalse(call("GET","/api/customers",admin,null).body().contains("ARCHIVE-PROOF"));
+  assertTrue(call("GET","/api/customers/hidden",admin,null).body().contains("ARCHIVE-PROOF"));
+  assertEquals(403,call("GET","/api/customers/hidden",worker,null).statusCode());
+  assertEquals(403,call("POST","/api/customers/"+customerId+"/restore",worker,null).statusCode());
+  assertEquals(200,call("POST","/api/customers/"+customerId+"/restore",admin,null).statusCode());
+  long warehouseId=body(call("POST","/api/warehouses",admin,Map.of("name","STOCK-PROOF"))).get("id").asLong();
+  long productId=body(call("POST","/api/products",admin,Map.of("name","STOCK-PROOF-PRODUCT","purchasePrice",0,"wholesalePrice",0))).get("id").asLong();
+  var add=call("POST","/api/warehouses/"+warehouseId+"/items",admin,Map.of("productId",productId,"quantity",3));
+  assertEquals(201,add.statusCode(),add.body());
+  assertEquals(409,call("POST","/api/warehouses/"+warehouseId+"/items",admin,Map.of("productId",productId,"quantity",2)).statusCode());
+  assertEquals(400,call("POST","/api/warehouses/"+warehouseId+"/items",admin,Map.of("productId",productId,"quantity",-1)).statusCode());
+  var newProduct=Map.of("name","ATOMIC-STOCK-PROOF","unit","قطعة","purchasePrice",2,"wholesalePrice",3,"retailPrice",4,"quantity",5);
+  var created=call("POST","/api/warehouses/"+warehouseId+"/products",admin,newProduct);
+  assertEquals(201,created.statusCode(),created.body());
+  assertEquals(5,body(created).get("quantity").asInt());
+  assertEquals(409,call("POST","/api/warehouses/"+warehouseId+"/products",admin,newProduct).statusCode());
+  assertEquals(400,call("POST","/api/warehouses/"+warehouseId+"/products",admin,Map.of("name","INVALID-STOCK-PROOF","purchasePrice",2,"wholesalePrice",3,"retailPrice",4,"quantity",-1)).statusCode());
+ }
+ @Test void backupRoutesRejectEmployeesAndAnonymousUsers()throws Exception{
+  var admin=users.saveAndFlush(new User("Backup admin","backup-admin@example.test",passwords.encode("Admin123"),Role.ADMIN));
+  var employee=users.saveAndFlush(new User("Backup employee","backup-employee@example.test",passwords.encode("Work1234"),Role.EMPLOYEE));
+  assertEquals(401,call("GET","/api/admin/backups/pending",null,null).statusCode());
+  assertEquals(403,call("GET","/api/admin/backups/pending",jwt.issue(employee),null).statusCode());
+  assertNotEquals(403,call("GET","/api/admin/backups/pending",jwt.issue(admin),null).statusCode());
+ }
  @Test void administratorCredentialChangesAreServerAuthorizedAndRevokeSessions()throws Exception{
   var admin=users.saveAndFlush(new User("Credential administrator","credentials-admin@example.test",passwords.encode("Admin123"),Role.ADMIN));
   var worker=users.saveAndFlush(new User("Credential worker","credentials-worker@example.test",passwords.encode("Work1234"),Role.EMPLOYEE));
@@ -121,7 +153,7 @@ class SecurityIntegrationTests {
   var payment=call("GET","/api/invoices/payment-summary",worker,null);assertEquals(200,payment.statusCode());assertFalse(body(payment).has(String.valueOf(ids[0])));
   assertEquals(404,call("GET","/api/customers/"+privateId+"/invoices/summary",worker,null).statusCode());
   assertEquals(404,call("GET","/api/customers/"+privateId+"/transactions",worker,null).statusCode());
-  assertEquals(404,call("DELETE","/api/customers/"+privateId,worker,null).statusCode());
+  assertEquals(403,call("DELETE","/api/customers/"+privateId,worker,null).statusCode());
   var directPrice=call("GET","/api/customer-prices/customer/"+privateId,worker,null);assertTrue(directPrice.statusCode()==404||directPrice.statusCode()==200&&!directPrice.body().contains("PRIVATE-PROOF"));
   assertEquals(200,call("GET","/api/invoices/"+ids[0],admin,null).statusCode());
   assertTrue(call("GET","/api/invoices",admin,null).body().contains("PRIVATE-PROOF"));

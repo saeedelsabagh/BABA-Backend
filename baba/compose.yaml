@@ -1,0 +1,33 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env.docker
+    environment:
+      PORT: "8081"
+      DDL_AUTO: validate
+      TRANSACTION_UPLOAD_DIR: /app/uploads/transactions
+      BABA_BACKUP_DIR: /app/backups
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - type: bind
+        source: ${BABA_UPLOADS_HOST_DIR:?Set BABA_UPLOADS_HOST_DIR to the existing VPS uploads directory}
+        target: /app/uploads
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /opt/backups
+        target: /app/backups
+        bind:
+          create_host_path: false
+    networks:
+      - baba-network
+    restart: unless-stopped
+
+networks:
+  baba-network:
+    external: true
+    name: baba-network

@@ -6,9 +6,10 @@ import org.springframework.stereotype.Component;
 
 @Component
 @ConditionalOnProperty(name = "app.backup.enabled", havingValue = "true")
+@ConditionalOnProperty(name = "app.backup.schedule-enabled", havingValue = "true")
 final class BackupSchedule {
     private final BackupService service;
     BackupSchedule(BackupService service) { this.service = service; }
-    @Scheduled(cron = "${app.backup.cron:0 0 3 * * *}", zone = "${app.backup.zone:Africa/Cairo}")
+    @Scheduled(cron = "${app.backup.cron:0 0 23 * * *}", zone = "${app.backup.zone:Africa/Cairo}")
     void daily() { service.run(); }
 }

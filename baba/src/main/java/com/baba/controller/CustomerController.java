@@ -46,6 +46,7 @@ public class CustomerController {
     }
 
     @GetMapping("/hidden")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     public List<CustomerDTO> getHiddenCustomers() {
         return customerService.getHiddenCustomers();
     }
@@ -70,12 +71,14 @@ public class CustomerController {
     }
 
     @DeleteMapping("/{customerId}")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteCustomer(@PathVariable Long customerId) {
         customerService.delete(customerId);
     }
 
     @PostMapping("/{customerId}/restore")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     public CustomerDTO restoreCustomer(@PathVariable Long customerId) {
         return customerService.restore(customerId);
     }
