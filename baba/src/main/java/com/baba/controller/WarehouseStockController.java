@@ -53,6 +53,12 @@ public class WarehouseStockController {
         return productCreationService.create(warehouseId, request);
     }
 
+    @PutMapping("/api/warehouse-stocks/{stockId}/product")
+    public WarehouseStockDTO updateProductAndStock(@PathVariable Long stockId,
+            @RequestBody WarehouseProductCreationService.UpdateRequest request) {
+        return productCreationService.update(stockId, request);
+    }
+
     @PutMapping("/api/warehouse-stocks/{stockId}")
     public WarehouseStockDTO updateStock(
             @PathVariable Long stockId,

@@ -43,6 +43,7 @@ class WarehouseValuationTests {
             Customer supplier = new Customer(); supplier.setName("Valuation trader");
             supplier.setCategory(CustomerCategory.BIG_WHOLESALE); em.persist(supplier);
             Product explicit = product("A assigned product");
+            explicit.setPurchasePrice(new BigDecimal("99.00"));
             Product legacy = product("B old purchase product");
             Product unknown = product("C unknown product");
             price(supplier, explicit, "12.50");
@@ -74,6 +75,13 @@ class WarehouseValuationTests {
         assertEquals(0, rows.get(1).getStockValue().compareTo(new BigDecimal("21.75")));
         assertNull(rows.get(2).getStockValue());
         assertEquals("SUPPLIER_REQUIRED", rows.get(2).getValuationStatus());
+
+        tx.executeWithoutResult(status -> em.createQuery("update Product p set p.purchasePrice = :price where p.name = :name")
+                .setParameter("price", new BigDecimal("8.50"))
+                .setParameter("name", "C unknown product").executeUpdate());
+        WarehouseStockDTO manuallyPriced = stockService.getWarehouseItems(ids[0]).get(2);
+        assertEquals("MANUAL_PRICE", manuallyPriced.getValuationStatus());
+        assertEquals(0, manuallyPriced.getStockValue().compareTo(new BigDecimal("17.00")));
 
         tx.executeWithoutResult(status -> em.createQuery("update CustomerPrice p set p.price = :price where p.product.id = :id")
                 .setParameter("price", new BigDecimal("15.00")).setParameter("id", ids[2]).executeUpdate());

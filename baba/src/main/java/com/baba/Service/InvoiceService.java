@@ -494,7 +494,9 @@ public class InvoiceService {
         // Reverse the old invoice's net stock effect, preserving its movement history.
         reverseInvoiceMovements(invoice, existingItems);
         for (InvoiceItem existingItem : existingItems) {
-            existingItem.setActive(false);
+            if (preparedItems.stream().noneMatch(prepared -> existingItem.getId().equals(prepared.item().getId()))) {
+                existingItem.setActive(false);
+            }
         }
 
         stockRequests.sort(

@@ -1,6 +1,7 @@
 package com.baba.controller;
 
 import com.baba.Service.CustomerService;
+import com.baba.Service.CustomerLedgerService;
 import com.baba.dto.CustomerDTO;
 import com.baba.dto.PagedResponse;
 import com.baba.enums.CustomerCategory;
@@ -24,9 +25,16 @@ import java.util.List;
 public class CustomerController {
 
     private final CustomerService customerService;
+    private final CustomerLedgerService customerLedgerService;
 
-    public CustomerController(CustomerService customerService) {
+    public CustomerController(CustomerService customerService, CustomerLedgerService customerLedgerService) {
         this.customerService = customerService;
+        this.customerLedgerService = customerLedgerService;
+    }
+
+    @GetMapping("/{customerId}/ledger")
+    public List<CustomerLedgerService.Entry> getCustomerLedger(@PathVariable Long customerId) {
+        return customerLedgerService.forCustomer(customerId);
     }
 
     @GetMapping
@@ -40,9 +48,10 @@ public class CustomerController {
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) CustomerCategory category,
-            @RequestParam(defaultValue = "false") boolean wholesaleOnly
+            @RequestParam(defaultValue = "false") boolean wholesaleOnly,
+            @RequestParam(defaultValue = "false") boolean includeHidden
     ) {
-        return customerService.getCustomerPage(keyword, category, wholesaleOnly, page, size);
+        return customerService.getCustomerPage(keyword, category, wholesaleOnly, includeHidden, page, size);
     }
 
     @GetMapping("/hidden")

@@ -47,7 +47,8 @@ public class DashboardSummaryService {
     @Transactional(readOnly = true)
     public Map<String, Object> getSummary() {
         Map<Long, BigDecimal> paidByInvoice = new LinkedHashMap<>();
-        for (InvoicePaymentSummaryProjection row : transactionRepository.sumInvoicePaymentsByType(TransactionType.INCOME)) {
+        for (InvoicePaymentSummaryProjection row : transactionRepository.sumInvoiceNetPayments(
+                TransactionType.incomingTypes(), TransactionType.outgoingTypes())) {
             paidByInvoice.put(row.getInvoiceId(), row.getPaid());
         }
         Map<Long, BigDecimal> discountByInvoice = new LinkedHashMap<>();

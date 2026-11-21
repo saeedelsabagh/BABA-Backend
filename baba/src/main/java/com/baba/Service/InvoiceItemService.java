@@ -6,6 +6,7 @@ import com.baba.entity.InvoiceItem;
 import com.baba.entity.InventoryMovement;
 import com.baba.entity.Product;
 import com.baba.enums.MovementType;
+import com.baba.enums.InvoiceDirection;
 import com.baba.exception.BusinessRuleException;
 import com.baba.exception.ResourceNotFoundException;
 import com.baba.repository.InventoryMovementRepository;
@@ -70,9 +71,11 @@ public class InvoiceItemService {
             return null;
         }
 
+        MovementType invoiceMovement = item.getInvoice().getDirection() == InvoiceDirection.PURCHASE
+                ? MovementType.IN : MovementType.OUT;
         Long warehouseId = movementRepository.findByInvoiceItemIdOrderByCreatedAtDescIdDesc(item.getId())
                 .stream()
-                .filter(movement -> movement.getType() == MovementType.OUT)
+                .filter(movement -> movement.getType() == invoiceMovement)
                 .findFirst()
                 .map(movement -> movement.getWarehouse().getId())
                 .orElse(null);

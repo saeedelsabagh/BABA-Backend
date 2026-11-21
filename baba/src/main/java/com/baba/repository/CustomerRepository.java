@@ -22,7 +22,7 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
 
     List<Customer> findByCategoryAndIsVisibleTrue(CustomerCategory category);
 
-    @Query("select c from Customer c where c.isVisible = true and " +
+    @Query("select c from Customer c where (:includeHidden = true or c.isVisible = true) and " +
             "(:keyword = '' or lower(c.name) like lower(concat('%', :keyword, '%')) " +
             "or lower(coalesce(c.phone, '')) like lower(concat('%', :keyword, '%')) " +
             "or lower(coalesce(c.address, '')) like lower(concat('%', :keyword, '%'))) and " +
@@ -31,5 +31,6 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
     Page<Customer> searchVisiblePage(@Param("keyword") String keyword,
                                      @Param("category") CustomerCategory category,
                                      @Param("wholesaleOnly") boolean wholesaleOnly,
+                                     @Param("includeHidden") boolean includeHidden,
                                      Pageable pageable);
 }

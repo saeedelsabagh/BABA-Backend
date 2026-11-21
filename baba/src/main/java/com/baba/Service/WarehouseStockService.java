@@ -280,6 +280,12 @@ public class WarehouseStockService {
             dto.setPurchaseUnitCost(price.getPrice());
             dto.setStockValue(price.getPrice().multiply(BigDecimal.valueOf(stock.getQuantity())));
             dto.setValuationStatus("VALUED");
+        } else if (stock.getProduct().getPurchasePrice() != null
+                && stock.getProduct().getPurchasePrice().signum() > 0) {
+            BigDecimal manualPrice = stock.getProduct().getPurchasePrice();
+            dto.setPurchaseUnitCost(manualPrice);
+            dto.setStockValue(manualPrice.multiply(BigDecimal.valueOf(stock.getQuantity())));
+            dto.setValuationStatus("MANUAL_PRICE");
         } else {
             dto.setValuationStatus(stock.getValuationSupplierId() == null ? "SUPPLIER_REQUIRED" : "PRICE_UNAVAILABLE");
         }

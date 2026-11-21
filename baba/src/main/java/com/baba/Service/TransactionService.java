@@ -70,7 +70,8 @@ public class TransactionService {
     @Transactional(readOnly = true)
     public Map<Long, BigDecimal> getInvoicePaymentSummary() {
         Map<Long, BigDecimal> paidByInvoice = new LinkedHashMap<>();
-        for (InvoicePaymentSummaryProjection row : transactionRepository.sumInvoicePaymentsByType(TransactionType.INCOME)) {
+        for (InvoicePaymentSummaryProjection row : transactionRepository.sumInvoiceNetPayments(
+                TransactionType.incomingTypes(), TransactionType.outgoingTypes())) {
             paidByInvoice.put(row.getInvoiceId(), row.getPaid());
         }
         return paidByInvoice;
@@ -80,7 +81,8 @@ public class TransactionService {
     public Map<Long, BigDecimal> getInvoicePaymentSummary(List<Long> invoiceIds) {
         Map<Long, BigDecimal> paidByInvoice = new LinkedHashMap<>();
         if (invoiceIds == null || invoiceIds.isEmpty()) return paidByInvoice;
-        for (InvoicePaymentSummaryProjection row : transactionRepository.sumInvoicePaymentsByInvoiceIds(invoiceIds, TransactionType.INCOME)) {
+        for (InvoicePaymentSummaryProjection row : transactionRepository.sumInvoiceNetPaymentsByInvoiceIds(
+                invoiceIds, TransactionType.incomingTypes(), TransactionType.outgoingTypes())) {
             paidByInvoice.put(row.getInvoiceId(), row.getPaid());
         }
         return paidByInvoice;
@@ -88,7 +90,8 @@ public class TransactionService {
 
     @Transactional(readOnly = true)
     public BigDecimal getInvoicePaymentSummary(Long customerId) {
-        BigDecimal paid = transactionRepository.sumInvoicePaymentsByCustomer(customerId, TransactionType.INCOME);
+        BigDecimal paid = transactionRepository.sumSaleInvoiceNetPaymentsByCustomer(
+                customerId, TransactionType.incomingTypes());
         return paid == null ? BigDecimal.ZERO : paid;
     }
 
@@ -304,8 +307,6 @@ public class TransactionService {
                             "Customer not found with id: " + request.getCustomerId()
                     ));
             transaction.setCustomer(customer);
-
-            applyCustomerBalance(transaction, customer);
         }
 
         if (request.getInvoiceId() != null) {
@@ -315,6 +316,8 @@ public class TransactionService {
                     ));
             transaction.setInvoice(invoice);
         }
+        validateAccountingType(transaction.getType(), transaction.getCustomer(), transaction.getInvoice());
+        applyCustomerBalance(transaction, transaction.getCustomer());
 
         String storedFileName = null;
         if (receipt != null && !receipt.isEmpty()) {
@@ -364,6 +367,7 @@ public class TransactionService {
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "Invoice not found with id: " + request.getInvoiceId()
                     ));
+        validateAccountingType(request.getType(), newCustomer, newInvoice);
 
         Transaction updatedValues = convertToEntity(request);
         String oldReceiptFileName = existing.getReceiptFileName();
@@ -412,6 +416,26 @@ public class TransactionService {
         deleteReceipt(receiptFileName);
     }
 
+    private void validateAccountingType(TransactionType type, Customer customer, Invoice invoice) {
+        if (type == null) throw new BusinessRuleException("Transaction type is required");
+        if (type != TransactionType.INCOME && type != TransactionType.EXPENSE && customer == null) {
+            throw new BusinessRuleException("Choose a customer or supplier for this transaction type");
+        }
+        if (invoice == null) return;
+        if (customer != null && invoice.getCustomer() != null
+                && !customer.getId().equals(invoice.getCustomer().getId())) {
+            throw new BusinessRuleException("Transaction customer does not match the invoice");
+        }
+        boolean supplierType = type == TransactionType.SUPPLIER_PAYMENT
+                || type == TransactionType.SUPPLIER_REFUND || type == TransactionType.SUPPLIER_ADVANCE;
+        boolean customerType = type == TransactionType.CUSTOMER_PAYMENT
+                || type == TransactionType.CUSTOMER_REFUND || type == TransactionType.CUSTOMER_ADVANCE;
+        if ((invoice.getDirection() == InvoiceDirection.PURCHASE && customerType)
+                || (invoice.getDirection() == InvoiceDirection.SALE && supplierType)) {
+            throw new BusinessRuleException("Transaction type does not match the invoice direction");
+        }
+    }
+
     private void applyCustomerBalance(Transaction transaction, Customer customer) {
         if (customer == null) {
             transaction.setCustomerBalanceImpact(BigDecimal.ZERO);
@@ -419,7 +443,7 @@ public class TransactionService {
         }
 
         BigDecimal previousBalance = customer.getBalance();
-        BigDecimal change = transaction.getType() == TransactionType.INCOME
+        BigDecimal change = transaction.getType().isIncoming()
                 ? transaction.getAmount().negate()
                 : transaction.getAmount();
         BigDecimal updatedBalance = previousBalance.add(change).max(BigDecimal.ZERO);

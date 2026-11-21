@@ -69,12 +69,15 @@ public class CustomerService {
     }
 
     @Transactional(readOnly = true)
-    public PagedResponse<CustomerDTO> getCustomerPage(String keyword, CustomerCategory category, boolean wholesaleOnly,
+    public PagedResponse<CustomerDTO> getCustomerPage(String keyword, CustomerCategory category, boolean wholesaleOnly, boolean includeHidden,
                                                        int page, int size) {
+        if (includeHidden && !com.baba.security.CustomerPrivacyAccess.isAdmin()) {
+            throw new org.springframework.security.access.AccessDeniedException("Only admins can view hidden customers");
+        }
         int safePage = Math.max(0, page);
         int safeSize = Math.max(1, Math.min(size, 100));
         Page<CustomerDTO> result = customerRepository.searchVisiblePage(
-                keyword == null ? "" : keyword.trim(), category, wholesaleOnly,
+                keyword == null ? "" : keyword.trim(), category, wholesaleOnly, includeHidden,
                 PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "name"))
         ).map(this::convertToDTO);
         return PagedResponse.from(result);

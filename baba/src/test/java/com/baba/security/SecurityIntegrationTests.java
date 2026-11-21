@@ -18,6 +18,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
 class SecurityIntegrationTests {
  @Autowired Environment env; @Autowired UserRepository users; @Autowired RegistrationCodeRepository codes;
+ @Autowired CustomerRepository customers; @Autowired InvoiceRepository invoices; @Autowired TransactionRepository transactionRows;
+ @Autowired com.baba.Service.TransactionService transactionService;
  @Autowired jakarta.persistence.EntityManager privacyEntities;
  @Autowired org.springframework.transaction.support.TransactionTemplate privacyTransaction;
  @Autowired PasswordEncoder passwords; @Autowired JwtService jwt;
@@ -34,6 +36,55 @@ class SecurityIntegrationTests {
   req.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
   return http.send(req.build(),HttpResponse.BodyHandlers.ofString());
  }
+ @Test void purchasePaymentsAndSalesWithSamePersonNetCorrectly()throws Exception{
+  var adminUser=users.saveAndFlush(new User("Net admin","net-admin@example.test",passwords.encode("Admin123"),Role.ADMIN));
+  String admin=jwt.issue(adminUser);
+  long personId=body(call("POST","/api/customers",admin,Map.of("name","DUAL-ROLE-PERSON","category","BIG_WHOLESALE","hasFixedPrices",true))).get("id").asLong();
+  long warehouseId=body(call("POST","/api/warehouses",admin,Map.of("name","NET-WAREHOUSE"))).get("id").asLong();
+  long productId=body(call("POST","/api/products",admin,Map.of("name","NET-PRODUCT","purchasePrice",5,"wholesalePrice",10))).get("id").asLong();
+  assertEquals(201,call("POST","/api/customer-prices",admin,Map.of("customerId",personId,"productId",productId,"price",10)).statusCode());
+  var item=Map.of("productId",productId,"warehouseId",warehouseId,"quantity",10,"discount",0);
+  var purchase=call("POST","/api/invoices",admin,Map.of("invoiceNumber","PUR-NET-TEST","customerId",personId,
+    "type","BIG_WHOLESALE","direction","PURCHASE","discount",0,"items",List.of(item)));
+  assertEquals(201,purchase.statusCode(),purchase.body());
+  long purchaseId=body(purchase).get("id").asLong();
+  assertEquals(200,call("POST","/api/invoices/"+purchaseId+"/confirm",admin,null).statusCode());
+  var supplierPayment=new com.baba.dto.TransactionDTO();
+  supplierPayment.setType(com.baba.enums.TransactionType.SUPPLIER_PAYMENT);
+  supplierPayment.setPaymentMethod(com.baba.enums.PaymentMethod.CASH);
+  supplierPayment.setAmount(new java.math.BigDecimal("20"));
+  supplierPayment.setInvoiceId(purchaseId);
+  transactionService.createCustomerTransaction(personId,supplierPayment,null);
+  var saleItem=Map.of("productId",productId,"warehouseId",warehouseId,"quantity",4,"discount",0);
+  var sale=call("POST","/api/invoices",admin,Map.of("invoiceNumber","INV-NET-TEST","customerId",personId,
+    "type","BIG_WHOLESALE","direction","SALE","discount",0,"items",List.of(saleItem)));
+  assertEquals(201,sale.statusCode(),sale.body());
+  long saleId=body(sale).get("id").asLong();
+  assertEquals(200,call("POST","/api/invoices/"+saleId+"/confirm",admin,null).statusCode());
+  var customerPayment=new com.baba.dto.TransactionDTO();
+  customerPayment.setType(com.baba.enums.TransactionType.CUSTOMER_PAYMENT);
+  customerPayment.setPaymentMethod(com.baba.enums.PaymentMethod.CASH);
+  customerPayment.setAmount(new java.math.BigDecimal("15"));
+  customerPayment.setInvoiceId(saleId);
+  transactionService.createCustomerTransaction(personId,customerPayment,null);
+  var ledger=body(call("GET","/api/customers/"+personId+"/ledger",admin,null));
+  assertEquals(4,ledger.size());
+  assertEquals(0,ledger.get(3).get("balance").decimalValue().compareTo(new java.math.BigDecimal("-55")));
+  var payments=body(call("GET","/api/invoices/payment-summary",admin,null));
+  assertEquals(20,payments.get(String.valueOf(purchaseId)).asInt());
+  assertEquals(15,payments.get(String.valueOf(saleId)).asInt());
+  var invoicePage=body(call("GET","/api/invoices/page?customerId="+personId+"&status=CONFIRMED",admin,null)).get("content");
+  assertEquals(2,invoicePage.size());
+  for(var row:invoicePage){
+   assertEquals(row.get("id").asLong()==purchaseId ? 20 : 15,row.get("paid").asInt());
+  }
+  var invalid=new com.baba.dto.TransactionDTO();
+  invalid.setType(com.baba.enums.TransactionType.CUSTOMER_PAYMENT);
+  invalid.setPaymentMethod(com.baba.enums.PaymentMethod.CASH);
+  invalid.setAmount(new java.math.BigDecimal("1"));
+  invalid.setInvoiceId(purchaseId);
+  assertThrows(com.baba.exception.BusinessRuleException.class,()->transactionService.createCustomerTransaction(personId,invalid,null));
+ }
  private JsonNode body(HttpResponse<String> r){return json.readTree(r.body());}
  private Map<String,String> registration(String email,String code){return Map.of("name","Worker","email",email,"password","Work1234","code",code);}
  private JsonNode createCode(String admin,String label)throws Exception{
@@ -47,6 +98,9 @@ class SecurityIntegrationTests {
   assertEquals(403,call("DELETE","/api/customers/"+customerId,worker,null).statusCode());
   assertEquals(204,call("DELETE","/api/customers/"+customerId,admin,null).statusCode());
   assertFalse(call("GET","/api/customers",admin,null).body().contains("ARCHIVE-PROOF"));
+  assertTrue(call("GET","/api/customers/page?includeHidden=true",admin,null).body().contains("ARCHIVE-PROOF"));
+  assertFalse(call("GET","/api/customers/page",worker,null).body().contains("ARCHIVE-PROOF"));
+  assertEquals(403,call("GET","/api/customers/page?includeHidden=true",worker,null).statusCode());
   assertTrue(call("GET","/api/customers/hidden",admin,null).body().contains("ARCHIVE-PROOF"));
   assertEquals(403,call("GET","/api/customers/hidden",worker,null).statusCode());
   assertEquals(403,call("POST","/api/customers/"+customerId+"/restore",worker,null).statusCode());
@@ -57,12 +111,52 @@ class SecurityIntegrationTests {
   assertEquals(201,add.statusCode(),add.body());
   assertEquals(409,call("POST","/api/warehouses/"+warehouseId+"/items",admin,Map.of("productId",productId,"quantity",2)).statusCode());
   assertEquals(400,call("POST","/api/warehouses/"+warehouseId+"/items",admin,Map.of("productId",productId,"quantity",-1)).statusCode());
-  var newProduct=Map.of("name","ATOMIC-STOCK-PROOF","unit","قطعة","purchasePrice",2,"wholesalePrice",3,"retailPrice",4,"quantity",5);
+  var newProduct=Map.of("name","ATOMIC-STOCK-PROOF","unit","قطعة","code","NEW-1","description","New product","purchasePrice",2,"wholesalePrice",3,"retailPrice",4,"quantity",5);
   var created=call("POST","/api/warehouses/"+warehouseId+"/products",admin,newProduct);
   assertEquals(201,created.statusCode(),created.body());
   assertEquals(5,body(created).get("quantity").asInt());
   assertEquals(409,call("POST","/api/warehouses/"+warehouseId+"/products",admin,newProduct).statusCode());
   assertEquals(400,call("POST","/api/warehouses/"+warehouseId+"/products",admin,Map.of("name","INVALID-STOCK-PROOF","purchasePrice",2,"wholesalePrice",3,"retailPrice",4,"quantity",-1)).statusCode());
+  long stockId=body(created).get("id").asLong();
+  long createdProductId=body(created).get("productId").asLong();
+  assertEquals("NEW-1",body(call("GET","/api/products/"+createdProductId,admin,null)).get("code").asText());
+  long version=body(created).get("version").asLong();
+  var edit=Map.of("name","ATOMIC-STOCK-EDITED","unit","كرتونة","code","ABC-1","description","Edited product",
+    "purchasePrice",6,"wholesalePrice",7,"retailPrice",8,"quantity",9,"version",version);
+  var updated=call("PUT","/api/warehouse-stocks/"+stockId+"/product",worker,edit);
+  assertEquals(200,updated.statusCode(),updated.body());
+  assertEquals(9,body(updated).get("quantity").asInt());
+  assertEquals("ATOMIC-STOCK-EDITED",body(call("GET","/api/products/"+createdProductId,admin,null)).get("name").asText());
+  var invoiceItem=Map.of("productId",createdProductId,"warehouseId",warehouseId,"quantity",2,"discount",0);
+  var invoice=call("POST","/api/invoices",admin,Map.of("invoiceNumber","INV-EDIT-PROOF","customerId",customerId,
+    "type","MEDIUM_WHOLESALE","direction","SALE","discount",0,"items",List.of(invoiceItem)));
+  assertEquals(201,invoice.statusCode(),invoice.body());
+  long invoiceId=body(invoice).get("id").asLong();
+  var persistedInvoice=call("GET","/api/invoices/"+invoiceId,admin,null);
+  assertTrue(body(persistedInvoice).get("items").size()>0,persistedInvoice.body());
+  long itemId=body(persistedInvoice).get("items").get(0).get("id").asLong();
+  var changedItem=Map.of("id",itemId,"productId",createdProductId,"warehouseId",warehouseId,"quantity",3,"discount",0);
+  var invoiceEdit=call("PUT","/api/invoices/"+invoiceId,worker,Map.of("invoiceNumber","INV-EDIT-PROOF","customerId",customerId,
+    "type","MEDIUM_WHOLESALE","direction","SALE","discount",0,"notes","Edited","items",List.of(changedItem)));
+  assertEquals(200,invoiceEdit.statusCode(),invoiceEdit.body());
+  assertEquals(3,body(call("GET","/api/invoices/"+invoiceId,admin,null)).get("items").get(0).get("quantity").asInt());
+  assertEquals(200,call("POST","/api/invoices/"+invoiceId+"/confirm",admin,null).statusCode());
+  var payment=new com.baba.entity.Transaction();
+  payment.setCustomer(customers.findById(customerId).orElseThrow());
+  payment.setType(com.baba.enums.TransactionType.INCOME);
+  payment.setPaymentMethod(com.baba.enums.PaymentMethod.CASH);
+  payment.setAmount(new java.math.BigDecimal("2.00"));
+  payment.setCreatedAt(invoices.findById(invoiceId).orElseThrow().getCreatedAt().plusMinutes(1));
+  transactionRows.saveAndFlush(payment);
+  var ledger=body(call("GET","/api/customers/"+customerId+"/ledger",worker,null));
+  assertEquals(2,ledger.size());
+  assertEquals("INVOICE",ledger.get(0).get("kind").asText());
+  assertEquals("TRANSACTION",ledger.get(1).get("kind").asText());
+  assertEquals(-2,ledger.get(1).get("balance").decimalValue()
+    .subtract(ledger.get(0).get("balance").decimalValue()).intValue());
+  var stale=new HashMap<>(edit);stale.put("name","SHOULD-ROLL-BACK");
+  assertEquals(400,call("PUT","/api/warehouse-stocks/"+stockId+"/product",worker,stale).statusCode());
+  assertEquals("ATOMIC-STOCK-EDITED",body(call("GET","/api/products/"+createdProductId,admin,null)).get("name").asText());
  }
  @Test void backupRoutesRejectEmployeesAndAnonymousUsers()throws Exception{
   var admin=users.saveAndFlush(new User("Backup admin","backup-admin@example.test",passwords.encode("Admin123"),Role.ADMIN));
