@@ -47,6 +47,7 @@ class SecurityIntegrationTests {
   var purchase=call("POST","/api/invoices",admin,Map.of("invoiceNumber","PUR-NET-TEST","customerId",personId,
     "type","BIG_WHOLESALE","direction","PURCHASE","discount",0,"items",List.of(item)));
   assertEquals(201,purchase.statusCode(),purchase.body());
+  assertEquals("CONFIRMED",body(purchase).get("status").asText());
   long purchaseId=body(purchase).get("id").asLong();
   assertEquals(200,call("POST","/api/invoices/"+purchaseId+"/confirm",admin,null).statusCode());
   var supplierPayment=new com.baba.dto.TransactionDTO();
@@ -59,6 +60,7 @@ class SecurityIntegrationTests {
   var sale=call("POST","/api/invoices",admin,Map.of("invoiceNumber","INV-NET-TEST","customerId",personId,
     "type","BIG_WHOLESALE","direction","SALE","discount",0,"items",List.of(saleItem)));
   assertEquals(201,sale.statusCode(),sale.body());
+  assertEquals("DRAFT",body(sale).get("status").asText());
   long saleId=body(sale).get("id").asLong();
   assertEquals(200,call("POST","/api/invoices/"+saleId+"/confirm",admin,null).statusCode());
   var customerPayment=new com.baba.dto.TransactionDTO();
@@ -84,6 +86,28 @@ class SecurityIntegrationTests {
   invalid.setAmount(new java.math.BigDecimal("1"));
   invalid.setInvoiceId(purchaseId);
   assertThrows(com.baba.exception.BusinessRuleException.class,()->transactionService.createCustomerTransaction(personId,invalid,null));
+  var unlinkedPayment=new com.baba.dto.TransactionDTO();
+  unlinkedPayment.setType(com.baba.enums.TransactionType.SUPPLIER_PAYMENT);
+  unlinkedPayment.setPaymentMethod(com.baba.enums.PaymentMethod.CASH);
+  unlinkedPayment.setAmount(new java.math.BigDecimal("10"));
+  transactionService.createCustomerTransaction(personId,unlinkedPayment,null);
+  var nextSale=call("POST","/api/invoices",admin,Map.of("invoiceNumber","INV-NET-TEST-2","customerId",personId,
+    "type","BIG_WHOLESALE","direction","SALE","discount",0,"items",List.of(Map.of("productId",productId,"warehouseId",warehouseId,"quantity",1,"discount",0))));
+  assertEquals(201,nextSale.statusCode(),nextSale.body());
+  assertEquals(200,call("POST","/api/invoices/"+body(nextSale).get("id").asLong()+"/confirm",admin,null).statusCode());
+  var nextPayment=new com.baba.dto.TransactionDTO();
+  nextPayment.setType(com.baba.enums.TransactionType.CUSTOMER_PAYMENT);
+  nextPayment.setPaymentMethod(com.baba.enums.PaymentMethod.CASH);
+  nextPayment.setAmount(new java.math.BigDecimal("5"));
+  transactionService.createCustomerTransaction(personId,nextPayment,null);
+  var chronological=body(call("GET","/api/customers/"+personId+"/ledger",admin,null));
+  assertEquals(7,chronological.size());
+  assertEquals("TRANSACTION",chronological.get(4).get("kind").asText());
+  assertEquals("INVOICE",chronological.get(5).get("kind").asText());
+  assertEquals("TRANSACTION",chronological.get(6).get("kind").asText());
+  assertEquals(0,chronological.get(4).get("balance").decimalValue().compareTo(new java.math.BigDecimal("-45")));
+  assertEquals(0,chronological.get(5).get("balance").decimalValue().compareTo(new java.math.BigDecimal("-35")));
+  assertEquals(0,chronological.get(6).get("balance").decimalValue().compareTo(new java.math.BigDecimal("-40")));
  }
  private JsonNode body(HttpResponse<String> r){return json.readTree(r.body());}
  private Map<String,String> registration(String email,String code){return Map.of("name","Worker","email",email,"password","Work1234","code",code);}
@@ -124,6 +148,7 @@ class SecurityIntegrationTests {
   var retailPurchase=call("POST","/api/invoices",admin,Map.of("invoiceNumber","PUR-RETAIL-PROOF","customerId",retailSupplierId,
     "type","SMALL_WHOLESALE","direction","PURCHASE","discount",0,"items",List.of(Map.of("productId",body(zeroStock).get("productId").asLong(),"warehouseId",warehouseId,"quantity",2,"discount",0))));
   assertEquals(201,retailPurchase.statusCode(),retailPurchase.body());
+  assertEquals("CONFIRMED",body(retailPurchase).get("status").asText());
   long stockId=body(created).get("id").asLong();
   long createdProductId=body(created).get("productId").asLong();
   assertEquals("NEW-1",body(call("GET","/api/products/"+createdProductId,admin,null)).get("code").asText());
@@ -247,7 +272,9 @@ class SecurityIntegrationTests {
   assertEquals(404,call("GET","/api/transactions/"+ids[2]+"/receipt",worker,null).statusCode());
   assertEquals(404,call("DELETE","/api/invoices/"+ids[0],worker,null).statusCode());
   assertEquals(404,call("DELETE","/api/customer-prices/"+ids[4],worker,null).statusCode());
-  for(String path:List.of("/api/invoices","/api/invoices/page","/api/transactions","/api/transactions/page","/api/receipts","/api/customer-prices","/api/inventory-movements","/api/returns-waste","/api/customers/"+publicId+"/transactions")){
+  assertEquals(403,call("GET","/api/inventory-movements",worker,null).statusCode());
+  assertEquals(200,call("GET","/api/inventory-movements",admin,null).statusCode());
+  for(String path:List.of("/api/invoices","/api/invoices/page","/api/transactions","/api/transactions/page","/api/receipts","/api/customer-prices","/api/returns-waste","/api/customers/"+publicId+"/transactions")){
    var response=call("GET",path,worker,null);assertEquals(200,response.statusCode(),path+" "+response.body());assertFalse(response.body().contains("PRIVATE-PROOF"),path);
   }
   var invoicePage=call("GET","/api/invoices/page?keyword=PRIVATE-PROOF",worker,null);assertEquals(0,body(invoicePage).get("totalElements").asLong());

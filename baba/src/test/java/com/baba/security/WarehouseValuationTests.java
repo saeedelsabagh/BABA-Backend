@@ -88,6 +88,24 @@ class WarehouseValuationTests {
         assertEquals(0, stockService.getWarehouseItems(ids[0]).get(0).getStockValue()
                 .compareTo(new BigDecimal("60.00")));
 
+        tx.executeWithoutResult(status -> {
+            Customer supplier = new Customer(); supplier.setName("Latest trader");
+            supplier.setCategory(CustomerCategory.SMALL_WHOLESALE); em.persist(supplier);
+            Product product = em.find(Product.class, ids[2]);
+            Invoice invoice = new Invoice(); invoice.setInvoiceNumber("PUR-LATEST-VALUATION");
+            invoice.setCustomer(supplier); invoice.setDirection(InvoiceDirection.PURCHASE);
+            invoice.setType(InvoiceType.SMALL_WHOLESALE); invoice.setStatus(InvoiceStatus.CONFIRMED); em.persist(invoice);
+            InvoiceItem item = new InvoiceItem(); item.setInvoice(invoice); item.setProduct(product);
+            item.setProductName(product.getName()); item.setQuantity(1);
+            item.setUnitPrice(new BigDecimal("8.25")); item.setLineTotal(new BigDecimal("8.25")); em.persist(item);
+            InventoryMovement movement = new InventoryMovement(); movement.setWarehouse(em.find(Warehouse.class, ids[0]));
+            movement.setProduct(product); movement.setInvoiceItem(item); movement.setType(MovementType.IN);
+            movement.setQuantity(1); em.persist(movement);
+        });
+        WarehouseStockDTO latest = stockService.getWarehouseItems(ids[0]).get(0);
+        assertEquals("Latest trader", latest.getValuationSupplierName());
+        assertEquals(0, latest.getStockValue().compareTo(new BigDecimal("33.00")));
+
         role("EMPLOYEE");
         rows = stockService.getWarehouseItems(ids[0]);
         assertEquals(3, rows.size());

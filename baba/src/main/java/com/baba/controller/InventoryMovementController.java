@@ -18,6 +18,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/inventory-movements")
+@org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
 public class InventoryMovementController {
 
     private final InventoryMovementService movementService;

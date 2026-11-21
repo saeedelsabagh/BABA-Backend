@@ -294,8 +294,7 @@ public class InvoiceService {
         for (StockRequest stockRequest : stockRequests) {
             WarehouseStock stock = stockRequest.stock();
             stock.setQuantity(stock.getQuantity() + stockDelta(invoice.getDirection(), stockRequest.quantity()));
-            if (invoice.getDirection() == InvoiceDirection.PURCHASE && stock.getValuationSupplierId() == null
-                    && invoice.getCustomer() != null) {
+            if (invoice.getDirection() == InvoiceDirection.PURCHASE && invoice.getCustomer() != null) {
                 stock.setValuationSupplierId(invoice.getCustomer().getId());
             }
         }
@@ -495,6 +494,7 @@ public class InvoiceService {
         reverseInvoiceMovements(invoice, existingItems);
         for (InvoiceItem existingItem : existingItems) {
             if (preparedItems.stream().noneMatch(prepared -> existingItem.getId().equals(prepared.item().getId()))) {
+                if (invoice.getDirection() == InvoiceDirection.PURCHASE) clearPurchaseSupplier(invoice, List.of(existingItem));
                 existingItem.setActive(false);
             }
         }
@@ -541,8 +541,7 @@ public class InvoiceService {
         for (StockRequest stockRequest : stockRequests) {
             WarehouseStock stock = stockRequest.stock();
             stock.setQuantity(stock.getQuantity() + stockDelta(invoice.getDirection(), stockRequest.quantity()));
-            if (invoice.getDirection() == InvoiceDirection.PURCHASE && stock.getValuationSupplierId() == null
-                    && invoice.getCustomer() != null) {
+            if (invoice.getDirection() == InvoiceDirection.PURCHASE && invoice.getCustomer() != null) {
                 stock.setValuationSupplierId(invoice.getCustomer().getId());
             }
         }
@@ -597,11 +596,13 @@ public class InvoiceService {
             throw new BusinessRuleException("احذف عمليات المرتجع المرتبطة بالفاتورة أولًا قبل إلغائها.");
         }
 
-        reverseInvoiceNetMovements(invoice, invoiceItemRepository.findByInvoiceId(invoiceId));
+        List<InvoiceItem> items = invoiceItemRepository.findByInvoiceId(invoiceId);
+        reverseInvoiceNetMovements(invoice, items);
 
         // No OUT movement means this invoice did not deduct stock to restore.
         invoice.setStatus(InvoiceStatus.CANCELLED);
         invoiceRepository.save(invoice);
+        if (invoice.getDirection() == InvoiceDirection.PURCHASE) clearPurchaseSupplier(invoice, items);
 
         return convertToDTO(invoice);
     }
@@ -620,6 +621,7 @@ public class InvoiceService {
         if (invoice.getStatus() != InvoiceStatus.CANCELLED) {
             reverseInvoiceNetMovements(invoice, items);
         }
+        if (invoice.getDirection() == InvoiceDirection.PURCHASE) clearPurchaseSupplier(invoice, items);
         for (InvoiceItem item : items) {
             movementRepository.deleteAll(movementRepository.findByInvoiceItemId(item.getId()));
         }
@@ -628,6 +630,19 @@ public class InvoiceService {
         invoiceRepository.delete(invoice);
         invoiceRepository.flush();
         return null;
+    }
+
+    private void clearPurchaseSupplier(Invoice invoice, List<InvoiceItem> items) {
+        if (invoice.getCustomer() == null) return;
+        Long supplierId = invoice.getCustomer().getId();
+        for (InvoiceItem item : items) {
+            for (InventoryMovement movement : movementRepository.findByInvoiceItemId(item.getId())) {
+                warehouseStockRepository.findByWarehouseIdAndProductId(
+                        movement.getWarehouse().getId(), item.getProduct().getId())
+                        .filter(stock -> supplierId.equals(stock.getValuationSupplierId()))
+                        .ifPresent(stock -> stock.setValuationSupplierId(null));
+            }
+        }
     }
 
     @Transactional
@@ -642,6 +657,7 @@ public class InvoiceService {
         stockReturnWasteService.deleteForInvoiceItems(customerItemIds);
         for (Invoice invoice : customerInvoices) {
             List<InvoiceItem> items = invoiceItemRepository.findByInvoiceId(invoice.getId());
+            if (invoice.getDirection() == InvoiceDirection.PURCHASE) clearPurchaseSupplier(invoice, items);
 
             // Cancelled invoices already returned their net stock when they were cancelled.
             if (invoice.getStatus() != InvoiceStatus.CANCELLED) {
@@ -815,7 +831,8 @@ public class InvoiceService {
         invoice.setUseCustomerPrices(actualType == InvoiceType.BIG_WHOLESALE
                 && customer != null
                 && customer.hasFixedPrices());
-        invoice.setStatus(InvoiceStatus.DRAFT);
+        invoice.setStatus(direction == InvoiceDirection.SALE && actualType != InvoiceType.SMALL_WHOLESALE
+                ? InvoiceStatus.DRAFT : InvoiceStatus.CONFIRMED);
         invoice.setCreatedAt(LocalDateTime.now());
         invoice.setDiscount(dto.getDiscount() == null
                 ? BigDecimal.ZERO

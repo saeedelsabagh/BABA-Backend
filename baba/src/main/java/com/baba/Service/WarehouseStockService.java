@@ -62,28 +62,24 @@ public class WarehouseStockService {
 
         List<WarehouseStock> stocks = stockRepository.findByWarehouseIdOrderByProductNameAsc(warehouseId);
         if (!CustomerPrivacyAccess.isAdmin()) {
-            return stocks.stream().map(stock -> convertToDTO(stock, null)).toList();
+            return stocks.stream().map(stock -> convertToDTO(stock, null, null)).toList();
         }
-        // Older stock rows do not have a supplier. Use the last active purchase in this warehouse.
-        List<Long> missingSupplierProductIds = stocks.stream()
-                .filter(stock -> stock.getValuationSupplierId() == null)
-                .map(stock -> stock.getProduct().getId()).toList();
-        Map<Long, Long> purchasedFrom = missingSupplierProductIds.isEmpty() ? Map.of() :
-                movementRepository.findPurchaseMovementsForWarehouse(warehouseId, missingSupplierProductIds).stream()
+        List<Long> productIds = stocks.stream().map(s -> s.getProduct().getId()).distinct().toList();
+        Map<Long, InventoryMovement> latestPurchases = productIds.isEmpty() ? Map.of() :
+                movementRepository.findPurchaseMovementsForWarehouse(warehouseId, productIds).stream()
                         .filter(m -> m.getInvoiceItem().getInvoice().getCustomer() != null)
                         .collect(Collectors.toMap(m -> m.getProduct().getId(),
-                                m -> m.getInvoiceItem().getInvoice().getCustomer().getId(), (first, later) -> first));
-        List<Long> productIds = stocks.stream().map(s -> s.getProduct().getId()).distinct().toList();
-        List<Long> supplierIds = stocks.stream().map(s -> s.getValuationSupplierId() == null
-                        ? purchasedFrom.get(s.getProduct().getId()) : s.getValuationSupplierId())
+                                Function.identity(), (first, later) -> first));
+        List<Long> supplierIds = stocks.stream().map(s -> supplierId(s, latestPurchases.get(s.getProduct().getId())))
                 .filter(id -> id != null).distinct().toList();
         Map<PriceKey, CustomerPrice> prices = supplierIds.isEmpty() ? Map.of() :
                 customerPriceRepository.findByProductIdInAndCustomerIdIn(productIds, supplierIds).stream()
                         .filter(this::eligibleSupplierPrice)
                         .collect(Collectors.toMap(p -> new PriceKey(p.getProduct().getId(), p.getCustomer().getId()), Function.identity()));
-        return stocks.stream().map(stock -> convertToDTO(stock,
-                prices.get(new PriceKey(stock.getProduct().getId(), stock.getValuationSupplierId() == null
-                        ? purchasedFrom.get(stock.getProduct().getId()) : stock.getValuationSupplierId())))).toList();
+        return stocks.stream().map(stock -> {
+            InventoryMovement latest = latestPurchases.get(stock.getProduct().getId());
+            return convertToDTO(stock, prices.get(new PriceKey(stock.getProduct().getId(), supplierId(stock, latest))), latest);
+        }).toList();
     }
 
     public WarehouseStockDTO addProductToWarehouse(WarehouseStockDTO dto) {
@@ -253,17 +249,26 @@ public class WarehouseStockService {
 
     public record StockSupplierOption(Long supplierId, String supplierName, BigDecimal price) {}
 
-    public WarehouseStockDTO convertToDTO(WarehouseStock stock) {
-        if (stock == null) return null;
-        if (!CustomerPrivacyAccess.isAdmin()) return convertToDTO(stock, null);
-        CustomerPrice price = stock.getValuationSupplierId() == null ? null :
-                customerPriceRepository.findByCustomerIdAndProductId(
-                        stock.getValuationSupplierId(), stock.getProduct().getId())
-                        .filter(this::eligibleSupplierPrice).orElse(null);
-        return convertToDTO(stock, price);
+    private Long supplierId(WarehouseStock stock, InventoryMovement latestPurchase) {
+        return latestPurchase == null ? stock.getValuationSupplierId()
+                : latestPurchase.getInvoiceItem().getInvoice().getCustomer().getId();
     }
 
-    private WarehouseStockDTO convertToDTO(WarehouseStock stock, CustomerPrice price) {
+    public WarehouseStockDTO convertToDTO(WarehouseStock stock) {
+        if (stock == null) return null;
+        if (!CustomerPrivacyAccess.isAdmin()) return convertToDTO(stock, null, null);
+        InventoryMovement latestPurchase = movementRepository.findPurchaseMovementsForWarehouse(
+                stock.getWarehouse().getId(), List.of(stock.getProduct().getId())).stream()
+                .filter(m -> m.getInvoiceItem().getInvoice().getCustomer() != null).findFirst().orElse(null);
+        Long supplierId = supplierId(stock, latestPurchase);
+        CustomerPrice price = supplierId == null ? null :
+                customerPriceRepository.findByCustomerIdAndProductId(
+                        supplierId, stock.getProduct().getId())
+                        .filter(this::eligibleSupplierPrice).orElse(null);
+        return convertToDTO(stock, price, latestPurchase);
+    }
+
+    private WarehouseStockDTO convertToDTO(WarehouseStock stock, CustomerPrice price, InventoryMovement latestPurchase) {
         WarehouseStockDTO dto = new WarehouseStockDTO();
         dto.setId(stock.getId());
         dto.setWarehouseId(stock.getWarehouse().getId());
@@ -274,7 +279,16 @@ public class WarehouseStockService {
         dto.setQuantity(stock.getQuantity());
         dto.setVersion(stock.getVersion());
         if (!CustomerPrivacyAccess.isAdmin()) return dto;
-        if (price != null) {
+        Long supplierId = supplierId(stock, latestPurchase);
+        if (latestPurchase != null && supplierId != null && supplierId.equals(
+                latestPurchase.getInvoiceItem().getInvoice().getCustomer().getId())) {
+            BigDecimal purchasePrice = latestPurchase.getInvoiceItem().getUnitPrice();
+            dto.setValuationSupplierId(supplierId);
+            dto.setValuationSupplierName(latestPurchase.getInvoiceItem().getInvoice().getCustomer().getName());
+            dto.setPurchaseUnitCost(purchasePrice);
+            dto.setStockValue(purchasePrice.multiply(BigDecimal.valueOf(stock.getQuantity())));
+            dto.setValuationStatus("VALUED");
+        } else if (price != null) {
             dto.setValuationSupplierId(price.getCustomer().getId());
             dto.setValuationSupplierName(price.getCustomer().getName());
             dto.setPurchaseUnitCost(price.getPrice());
