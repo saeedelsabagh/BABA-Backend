@@ -37,6 +37,15 @@ public class CustomerController {
         return customerLedgerService.forCustomer(customerId);
     }
 
+    @GetMapping("/{customerId}/ledger/page")
+    public CustomerLedgerService.LedgerPage getCustomerLedgerPage(
+            @PathVariable Long customerId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size,
+            @RequestParam(required = false) String keyword) {
+        return customerLedgerService.forCustomerPage(customerId, page, size, keyword);
+    }
+
     @GetMapping
     public List<CustomerDTO> getAllCustomers() {
         return customerService.getAllCustomers();

@@ -2,6 +2,7 @@ package com.baba.Service;
 
 import com.baba.enums.InvoiceStatus;
 import com.baba.enums.StockOperationType;
+import com.baba.exception.BusinessRuleException;
 import com.baba.repository.InvoiceRepository;
 import com.baba.repository.StockReturnWasteRepository;
 import com.baba.repository.TransactionRepository;
@@ -14,6 +15,7 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 public class CustomerLedgerService {
@@ -33,6 +35,28 @@ public class CustomerLedgerService {
     public record Entry(String kind, Long id, String reference, LocalDateTime occurredAt,
                         BigDecimal debit, BigDecimal credit, BigDecimal balance,
                         String paymentMethod, String transactionType, String notes) {}
+
+    public record LedgerPage(List<Entry> content, int page, int size, long totalElements,
+                             boolean hasNext, BigDecimal currentBalance) {}
+
+    @Transactional(readOnly = true)
+    public LedgerPage forCustomerPage(Long customerId, int page, int size, String keyword) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw new BusinessRuleException("رقم الصفحة أو حجمها غير صالح.");
+        }
+        List<Entry> ledger = forCustomer(customerId);
+        BigDecimal currentBalance = ledger.isEmpty() ? BigDecimal.ZERO : ledger.getLast().balance();
+        String term = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
+        List<Entry> matches = term.isEmpty() ? ledger : ledger.stream().filter(entry ->
+                (entry.reference() != null && entry.reference().toLowerCase(Locale.ROOT).contains(term))
+                || entry.occurredAt().toString().toLowerCase(Locale.ROOT).contains(term)
+                || (entry.notes() != null && entry.notes().toLowerCase(Locale.ROOT).contains(term)))
+                .toList();
+        int end = (int) Math.max(0, (long) matches.size() - (long) page * size);
+        int start = Math.max(0, end - size);
+        return new LedgerPage(matches.subList(start, end), page, size, matches.size(),
+                start > 0, currentBalance);
+    }
 
     @Transactional(readOnly = true)
     public List<Entry> forCustomer(Long customerId) {

@@ -108,6 +108,14 @@ class SecurityIntegrationTests {
   assertEquals(0,chronological.get(4).get("balance").decimalValue().compareTo(new java.math.BigDecimal("-45")));
   assertEquals(0,chronological.get(5).get("balance").decimalValue().compareTo(new java.math.BigDecimal("-35")));
   assertEquals(0,chronological.get(6).get("balance").decimalValue().compareTo(new java.math.BigDecimal("-40")));
+  var latestPage=body(call("GET","/api/customers/"+personId+"/ledger/page?page=0&size=2",admin,null));
+  assertEquals(7,latestPage.get("totalElements").asInt());
+  assertEquals(2,latestPage.get("content").size());
+  assertTrue(latestPage.get("hasNext").asBoolean());
+  assertEquals(0,latestPage.get("currentBalance").decimalValue().compareTo(new java.math.BigDecimal("-40")));
+  assertEquals("INVOICE",latestPage.get("content").get(0).get("kind").asText());
+  var olderPage=body(call("GET","/api/customers/"+personId+"/ledger/page?page=1&size=2",admin,null));
+  assertEquals("TRANSACTION",olderPage.get("content").get(1).get("kind").asText());
  }
  private JsonNode body(HttpResponse<String> r){return json.readTree(r.body());}
  private Map<String,String> registration(String email,String code){return Map.of("name","Worker","email",email,"password","Work1234","code",code);}
