@@ -1,6 +1,7 @@
 package com.baba.Service;
 
 import com.baba.entity.Invoice;
+import com.baba.entity.Transaction;
 import com.baba.enums.CustomerCategory;
 import com.baba.enums.InvoiceDirection;
 import com.baba.enums.InvoiceStatus;
@@ -60,6 +61,10 @@ public class DashboardSummaryService {
         BigDecimal totalDiscount = BigDecimal.ZERO;
         BigDecimal totalSales = BigDecimal.ZERO;
         BigDecimal totalPaid = BigDecimal.ZERO;
+        BigDecimal totalReceived = BigDecimal.ZERO;
+        BigDecimal totalDisbursed = BigDecimal.ZERO;
+        Map<Long, BigDecimal> customerBalances = new LinkedHashMap<>();
+        Map<Long, BigDecimal> anonymousInvoiceBalances = new LinkedHashMap<>();
         BigDecimal bigSales = BigDecimal.ZERO;
         BigDecimal mediumSales = BigDecimal.ZERO;
         BigDecimal retailSales = BigDecimal.ZERO;
@@ -69,6 +74,12 @@ public class DashboardSummaryService {
         java.util.Arrays.fill(monthly, BigDecimal.ZERO);
 
         for (Invoice invoice : invoiceRepository.findAllWithCustomer()) {
+            if (invoice.getDirection() == InvoiceDirection.PURCHASE) {
+                if (invoice.getStatus() == InvoiceStatus.CONFIRMED && invoice.getCustomer() != null) {
+                    addBalance(customerBalances, invoice.getCustomer().getId(), zero(invoice.getTotal()).negate());
+                }
+                continue;
+            }
             if (invoice.getDirection() != InvoiceDirection.SALE) continue;
             boolean included = invoice.getStatus() == InvoiceStatus.CONFIRMED
                     || (invoice.getType() == InvoiceType.SMALL_WHOLESALE
@@ -76,6 +87,11 @@ public class DashboardSummaryService {
             if (!included) continue;
 
             BigDecimal total = zero(invoice.getTotal());
+            if (invoice.getCustomer() == null) {
+                addBalance(anonymousInvoiceBalances, invoice.getId(), total);
+            } else {
+                addBalance(customerBalances, invoice.getCustomer().getId(), total);
+            }
             BigDecimal subtotal = zero(invoice.getSubtotal());
             BigDecimal discount = zero(invoice.getDiscount()).add(discountByInvoice.getOrDefault(invoice.getId(), BigDecimal.ZERO));
             salesBeforeDiscount = salesBeforeDiscount.add(subtotal).add(discountByInvoice.getOrDefault(invoice.getId(), BigDecimal.ZERO));
@@ -94,7 +110,36 @@ public class DashboardSummaryService {
             }
         }
 
+        for (Transaction transaction : transactionRepository.findAllByOrderByCreatedAtDesc()) {
+            BigDecimal amount = zero(transaction.getAmount());
+            boolean incoming = transaction.getType().isIncoming();
+            if (incoming) totalReceived = totalReceived.add(amount);
+            else totalDisbursed = totalDisbursed.add(amount);
+            BigDecimal change = incoming ? amount.negate() : amount;
+            Long customerId = transaction.getCustomer() != null
+                    ? transaction.getCustomer().getId()
+                    : transaction.getInvoice() != null && transaction.getInvoice().getCustomer() != null
+                        ? transaction.getInvoice().getCustomer().getId() : null;
+            if (customerId != null) addBalance(customerBalances, customerId, change);
+            else if (transaction.getInvoice() != null && anonymousInvoiceBalances.containsKey(transaction.getInvoice().getId())) {
+                addBalance(anonymousInvoiceBalances, transaction.getInvoice().getId(), change);
+            }
+        }
+
         List<com.baba.entity.StockReturnWaste> stockOperations = stockReturnWasteRepository.findAll();
+        for (var operation : stockOperations) {
+            BigDecimal credit = operation.getType() == StockOperationType.RETURN
+                    ? zero(operation.getTotalValue())
+                    : zero(operation.getSoldUnitPrice()).multiply(BigDecimal.valueOf(operation.getQuantity()));
+            if (operation.getCustomer() != null) {
+                addBalance(customerBalances, operation.getCustomer().getId(), credit.negate());
+            } else if (operation.getInvoiceItem() != null && operation.getInvoiceItem().getInvoice() != null) {
+                Long invoiceId = operation.getInvoiceItem().getInvoice().getId();
+                if (anonymousInvoiceBalances.containsKey(invoiceId)) {
+                    addBalance(anonymousInvoiceBalances, invoiceId, credit.negate());
+                }
+            }
+        }
         BigDecimal totalReturns = stockOperations.stream()
                 .filter(operation -> operation.getType() == StockOperationType.RETURN)
                 .map(operation -> zero(operation.getTotalValue()))
@@ -117,8 +162,15 @@ public class DashboardSummaryService {
         result.put("totalDiscount", totalDiscount);
         result.put("totalSales", totalSales);
         result.put("totalPaid", totalPaid);
+        result.put("totalReceived", totalReceived);
+        result.put("totalDisbursed", totalDisbursed);
+        result.put("cashDifference", totalReceived.subtract(totalDisbursed));
         result.put("totalReturns", totalReturns);
-        result.put("outstanding", totalSales.subtract(totalPaid).subtract(totalReturns).max(BigDecimal.ZERO));
+        BigDecimal outstanding = customerBalances.values().stream()
+                .map(balance -> balance.max(BigDecimal.ZERO)).reduce(BigDecimal.ZERO, BigDecimal::add);
+        outstanding = outstanding.add(anonymousInvoiceBalances.values().stream()
+                .map(balance -> balance.max(BigDecimal.ZERO)).reduce(BigDecimal.ZERO, BigDecimal::add));
+        result.put("outstanding", outstanding);
         result.put("bigSales", bigSales);
         result.put("mediumSales", mediumSales);
         result.put("retailSales", retailSales);
@@ -129,5 +181,9 @@ public class DashboardSummaryService {
 
     private BigDecimal zero(BigDecimal value) {
         return value == null ? BigDecimal.ZERO : value;
+    }
+
+    private void addBalance(Map<Long, BigDecimal> balances, Long id, BigDecimal change) {
+        balances.merge(id, change, BigDecimal::add);
     }
 }
