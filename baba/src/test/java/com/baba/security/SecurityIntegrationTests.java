@@ -117,6 +117,13 @@ class SecurityIntegrationTests {
   assertEquals(5,body(created).get("quantity").asInt());
   assertEquals(409,call("POST","/api/warehouses/"+warehouseId+"/products",admin,newProduct).statusCode());
   assertEquals(400,call("POST","/api/warehouses/"+warehouseId+"/products",admin,Map.of("name","INVALID-STOCK-PROOF","purchasePrice",2,"wholesalePrice",3,"retailPrice",4,"quantity",-1)).statusCode());
+  var zeroStock=call("POST","/api/warehouses/"+warehouseId+"/products",admin,Map.of("name","ZERO-STOCK-PROOF","purchasePrice",2,"wholesalePrice",3,"retailPrice",4,"quantity",0));
+  assertEquals(201,zeroStock.statusCode(),zeroStock.body());
+  assertEquals(0,body(zeroStock).get("quantity").asInt());
+  long retailSupplierId=body(call("POST","/api/customers",admin,Map.of("name","RETAIL-SUPPLIER-PROOF","category","SMALL_WHOLESALE"))).get("id").asLong();
+  var retailPurchase=call("POST","/api/invoices",admin,Map.of("invoiceNumber","PUR-RETAIL-PROOF","customerId",retailSupplierId,
+    "type","SMALL_WHOLESALE","direction","PURCHASE","discount",0,"items",List.of(Map.of("productId",body(zeroStock).get("productId").asLong(),"warehouseId",warehouseId,"quantity",2,"discount",0))));
+  assertEquals(201,retailPurchase.statusCode(),retailPurchase.body());
   long stockId=body(created).get("id").asLong();
   long createdProductId=body(created).get("productId").asLong();
   assertEquals("NEW-1",body(call("GET","/api/products/"+createdProductId,admin,null)).get("code").asText());

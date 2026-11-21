@@ -36,4 +36,22 @@ class InvoiceProductSearchTests {
   var purchase=search.search("PagingFixture",InvoiceType.SMALL_WHOLESALE,InvoiceDirection.PURCHASE,c.getId(),0,50);
   assertEquals(35,purchase.content().size());assertTrue(purchase.content().stream().anyMatch(p->p.quantity()==0));assertFalse(purchase.hasNext());
  }
+
+ @Test void wholesaleAndRetailPurchasesFindStockWithoutCustomerPrice(){
+  Warehouse warehouse=new Warehouse();warehouse.setName("Unrestricted search warehouse");em.persist(warehouse);
+  Customer wholesale=new Customer();wholesale.setName("Wholesale search person");wholesale.setCategory(CustomerCategory.BIG_WHOLESALE);wholesale.setHasFixedPrices(true);em.persist(wholesale);
+  Customer retail=new Customer();retail.setName("Retail search person");retail.setCategory(CustomerCategory.SMALL_WHOLESALE);em.persist(retail);
+  Product product=new Product();product.setName("UnpricedSearchFixture");product.setPurchasePrice(new BigDecimal("7"));product.setWholesalePrice(new BigDecimal("13"));em.persist(product);
+  WarehouseStock stock=new WarehouseStock();stock.setProduct(product);stock.setWarehouse(warehouse);stock.setQuantity(0);em.persist(stock);
+  ProductPrice wholesalePrice=new ProductPrice();wholesalePrice.setProduct(product);wholesalePrice.setCategory(PriceCategory.MEDIUM_WHOLESALE);wholesalePrice.setPrice(new BigDecimal("13"));em.persist(wholesalePrice);
+  em.flush();
+  var retailPurchase=search.search("UnpricedSearchFixture",InvoiceType.SMALL_WHOLESALE,InvoiceDirection.PURCHASE,retail.getId(),0,25);
+  assertEquals(1,retailPurchase.content().size());assertEquals(0,retailPurchase.content().getFirst().quantity());
+  assertEquals(0,new BigDecimal("7").compareTo(retailPurchase.content().getFirst().unitPrice()));
+  stock.setQuantity(5);em.flush();
+  var wholesaleSale=search.search("UnpricedSearchFixture",InvoiceType.BIG_WHOLESALE,InvoiceDirection.SALE,wholesale.getId(),0,25);
+  assertEquals(1,wholesaleSale.content().size());assertEquals(0,new BigDecimal("13").compareTo(wholesaleSale.content().getFirst().unitPrice()));
+  CustomerPrice fixedPrice=new CustomerPrice();fixedPrice.setCustomer(wholesale);fixedPrice.setProduct(product);fixedPrice.setPrice(new BigDecimal("11"));em.persist(fixedPrice);em.flush();
+  assertEquals(0,new BigDecimal("11").compareTo(search.search("UnpricedSearchFixture",InvoiceType.BIG_WHOLESALE,InvoiceDirection.PURCHASE,wholesale.getId(),0,25).content().getFirst().unitPrice()));
+ }
 }

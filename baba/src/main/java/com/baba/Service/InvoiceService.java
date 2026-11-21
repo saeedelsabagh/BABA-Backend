@@ -765,16 +765,14 @@ public class InvoiceService {
 
         if (direction == InvoiceDirection.PURCHASE) {
             if (dto.getCustomerId() == null) {
-                throw new BusinessRuleException("اختار العميل الذي تشتري منه لتطبيق سعره الثابت.");
+                throw new BusinessRuleException("اختار العميل الذي تشتري منه.");
             }
             customer = customerRepository.findById(dto.getCustomerId())
                     .orElseThrow(() -> new ResourceNotFoundException("العميل المحدد غير موجود."));
-            if (!customer.isVisible()
-                    || customer.getCategory() != CustomerCategory.BIG_WHOLESALE
-                    || !customer.hasFixedPrices()) {
-                throw new BusinessRuleException("فواتير الشراء بسعر ثابت تتطلب عميل جملة كبير لديه أسعار ثابتة.");
+            if (!customer.isVisible() || customer.getCategory() == null) {
+                throw new BusinessRuleException("العميل المحدد غير متاح للشراء.");
             }
-            actualType = InvoiceType.BIG_WHOLESALE;
+            actualType = InvoiceType.valueOf(customer.getCategory().name());
         } else if (dto.getCustomerId() == null) {
             if (dto.getType() != InvoiceType.SMALL_WHOLESALE) {
                 throw new BusinessRuleException(
@@ -860,15 +858,7 @@ public class InvoiceService {
 
     private BigDecimal getUnitPrice(Invoice invoice, Product product) {
         if (invoice.getDirection() == InvoiceDirection.PURCHASE) {
-            if (invoice.getCustomer() != null && invoice.isUseCustomerPrices()) {
-                return productService.getApplicablePrice(
-                        CustomerCategory.BIG_WHOLESALE,
-                        invoice.getCustomer(),
-                        product,
-                        true
-                );
-            }
-            return product.getPurchasePrice();
+            return productService.getPurchasePriceForCustomer(invoice.getCustomer(), product);
         }
         CustomerCategory category = CustomerCategory.valueOf(
                 invoice.getType().name()

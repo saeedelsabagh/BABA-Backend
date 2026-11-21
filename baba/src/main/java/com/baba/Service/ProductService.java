@@ -269,19 +269,17 @@ public class ProductService {
                 }
 
                 if (useCustomerPrices) {
-                    yield customerPriceRepository
+                    var individualPrice = customerPriceRepository
                             .findByCustomerIdAndProductId(customer.getId(), product.getId())
-                            .map(CustomerPrice::getPrice)
-                            .orElseThrow(() -> new BusinessRuleException(
-                                    "No individual price configured for this customer and product"
-                            ));
+                            .map(CustomerPrice::getPrice);
+                    if (individualPrice.isPresent()) {
+                        yield individualPrice.get();
+                    }
                 }
                 yield productPriceRepository
                         .findByProductIdAndCategory(product.getId(), PriceCategory.MEDIUM_WHOLESALE)
                         .map(ProductPrice::getPrice)
-                        .orElseThrow(() -> new BusinessRuleException(
-                                "No wholesale price configured for this product"
-                        ));
+                        .orElse(product.getWholesalePrice());
             }
 
             case MEDIUM_WHOLESALE -> productPriceRepository
@@ -312,6 +310,12 @@ public class ProductService {
         }
 
         return price;
+    }
+
+    public BigDecimal getPurchasePriceForCustomer(Customer customer, Product product) {
+        return customerPriceRepository.findByCustomerIdAndProductId(customer.getId(), product.getId())
+                .map(CustomerPrice::getPrice)
+                .orElse(product.getPurchasePrice());
     }
 
     public Product convertToEntity(ProductDTO dto) {

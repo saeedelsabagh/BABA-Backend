@@ -143,12 +143,6 @@ public class CustomerService {
             throw new BusinessRuleException("Customer category is required");
         }
 
-        if (dto.getCategory() == CustomerCategory.SMALL_WHOLESALE) {
-            throw new BusinessRuleException(
-                    "Small customers use the separate retail invoice workflow"
-            );
-        }
-
         if(Boolean.TRUE.equals(dto.getAdminOnly()) && !com.baba.security.CustomerPrivacyAccess.isAdmin())throw new org.springframework.security.access.AccessDeniedException("خيار العميل الخاص متاح للأدمن فقط.");
         Customer customer = new Customer();
         customer.setAdminOnly(Boolean.TRUE.equals(dto.getAdminOnly()));

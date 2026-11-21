@@ -50,11 +50,11 @@ public class WarehouseProductCreationService {
                 || (request.unit() != null && request.unit().length() > 80)
                 || (request.code() != null && request.code().length() > 80)
                 || (request.description() != null && request.description().length() > 255)
-                || request.quantity() == null || request.quantity() <= 0
+                || request.quantity() == null || request.quantity() < 0
                 || request.purchasePrice() == null || request.purchasePrice().signum() < 0
                 || request.wholesalePrice() == null || request.wholesalePrice().signum() < 0
                 || request.retailPrice() == null || request.retailPrice().signum() < 0) {
-            throw new BusinessRuleException("Product, positive quantity, and non-negative prices are required");
+            throw new BusinessRuleException("Product, non-negative quantity, and non-negative prices are required");
         }
         if (!warehouseRepository.existsById(warehouseId)) {
             throw new ResourceNotFoundException("Warehouse not found: " + warehouseId);
