@@ -58,8 +58,10 @@ class AccountingHttpJourneyTests {
   ok(token,"DELETE","/api/customers/"+customerId+"/transactions/"+transactionId,null,null,204);
   ok(token,"DELETE","/api/invoices/"+invoiceId,null,null,204);
   JsonNode finalSummary=ok(token,"GET","/api/dashboard/summary",null,null,200);amount(dec(finalSummary,"totalSales").subtract(dec(base,"totalSales")),"0");amount(dec(finalSummary,"totalPaid").subtract(dec(base,"totalPaid")),"0");
-  String unlinked="--"+boundary+"\r\nContent-Disposition: form-data; name=\"transaction\"\r\nContent-Type: application/json\r\n\r\n{\"type\":\"CUSTOMER_PAYMENT\",\"paymentMethod\":\"CASH\",\"amount\":100}\r\n--"+boundary+"--\r\n";
+  String unlinked="--"+boundary+"\r\nContent-Disposition: form-data; name=\"transaction\"\r\nContent-Type: application/json\r\n\r\n{\"type\":\"INCOME\",\"paymentMethod\":\"CASH\",\"amount\":100}\r\n--"+boundary+"--\r\n";
   long unlinkedId=ok(token,"POST","/api/customers/"+customerId+"/transactions",unlinked,"multipart/form-data; boundary="+boundary,201).get("id").asLong();
   ok(token,"DELETE","/api/customers/"+customerId+"/transactions/"+unlinkedId,null,null,204);
+  String unsupported=unlinked.replace("\"INCOME\"", "\"CUSTOMER_PAYMENT\"");
+  assertEquals(400,call(token,"POST","/api/customers/"+customerId+"/transactions",unsupported,"multipart/form-data; boundary="+boundary).statusCode());
  }
 }

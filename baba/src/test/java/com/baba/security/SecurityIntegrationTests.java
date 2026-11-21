@@ -51,7 +51,7 @@ class SecurityIntegrationTests {
   long purchaseId=body(purchase).get("id").asLong();
   assertEquals(200,call("POST","/api/invoices/"+purchaseId+"/confirm",admin,null).statusCode());
   var supplierPayment=new com.baba.dto.TransactionDTO();
-  supplierPayment.setType(com.baba.enums.TransactionType.SUPPLIER_PAYMENT);
+  supplierPayment.setType(com.baba.enums.TransactionType.EXPENSE);
   supplierPayment.setPaymentMethod(com.baba.enums.PaymentMethod.CASH);
   supplierPayment.setAmount(new java.math.BigDecimal("20"));
   supplierPayment.setInvoiceId(purchaseId);
@@ -64,7 +64,7 @@ class SecurityIntegrationTests {
   long saleId=body(sale).get("id").asLong();
   assertEquals(200,call("POST","/api/invoices/"+saleId+"/confirm",admin,null).statusCode());
   var customerPayment=new com.baba.dto.TransactionDTO();
-  customerPayment.setType(com.baba.enums.TransactionType.CUSTOMER_PAYMENT);
+  customerPayment.setType(com.baba.enums.TransactionType.INCOME);
   customerPayment.setPaymentMethod(com.baba.enums.PaymentMethod.CASH);
   customerPayment.setAmount(new java.math.BigDecimal("15"));
   customerPayment.setInvoiceId(saleId);
@@ -87,7 +87,7 @@ class SecurityIntegrationTests {
   invalid.setInvoiceId(purchaseId);
   assertThrows(com.baba.exception.BusinessRuleException.class,()->transactionService.createCustomerTransaction(personId,invalid,null));
   var unlinkedPayment=new com.baba.dto.TransactionDTO();
-  unlinkedPayment.setType(com.baba.enums.TransactionType.SUPPLIER_PAYMENT);
+  unlinkedPayment.setType(com.baba.enums.TransactionType.EXPENSE);
   unlinkedPayment.setPaymentMethod(com.baba.enums.PaymentMethod.CASH);
   unlinkedPayment.setAmount(new java.math.BigDecimal("10"));
   transactionService.createCustomerTransaction(personId,unlinkedPayment,null);
@@ -96,7 +96,7 @@ class SecurityIntegrationTests {
   assertEquals(201,nextSale.statusCode(),nextSale.body());
   assertEquals(200,call("POST","/api/invoices/"+body(nextSale).get("id").asLong()+"/confirm",admin,null).statusCode());
   var nextPayment=new com.baba.dto.TransactionDTO();
-  nextPayment.setType(com.baba.enums.TransactionType.CUSTOMER_PAYMENT);
+  nextPayment.setType(com.baba.enums.TransactionType.INCOME);
   nextPayment.setPaymentMethod(com.baba.enums.PaymentMethod.CASH);
   nextPayment.setAmount(new java.math.BigDecimal("5"));
   transactionService.createCustomerTransaction(personId,nextPayment,null);

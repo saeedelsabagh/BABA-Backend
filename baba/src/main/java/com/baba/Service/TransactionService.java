@@ -566,6 +566,9 @@ public class TransactionService {
                     "Transaction type, payment method, and a positive amount are required"
             );
         }
+        if (request.getType() != TransactionType.INCOME && request.getType() != TransactionType.EXPENSE) {
+            throw new BusinessRuleException("استخدم استلمنا منه أو دفعنا له فقط.");
+        }
         Transaction transaction = new Transaction();
         transaction.setType(request.getType());
         transaction.setPaymentMethod(request.getPaymentMethod());
