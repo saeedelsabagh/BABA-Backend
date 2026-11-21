@@ -7,9 +7,11 @@ import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
+@TestPropertySource(properties="spring.datasource.url=jdbc:h2:mem:invoice_product_search_tests;MODE=MySQL;DB_CLOSE_DELAY=-1")
 @Transactional
 class InvoiceProductSearchTests {
  @Autowired EntityManager em;
