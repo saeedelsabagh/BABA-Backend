@@ -24,6 +24,7 @@ import java.util.List;
 @RequestMapping("/api/customers")
 public class CustomerController {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CustomerController.class);
     private final CustomerService customerService;
     private final CustomerLedgerService customerLedgerService;
 
@@ -43,7 +44,12 @@ public class CustomerController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size,
             @RequestParam(required = false) String keyword) {
-        return customerLedgerService.forCustomerPage(customerId, page, size, keyword);
+        try {
+            return customerLedgerService.forCustomerPage(customerId, page, size, keyword);
+        } catch (RuntimeException exception) {
+            log.error("Customer ledger page failed for customer {}", customerId, exception);
+            throw exception;
+        }
     }
 
     @GetMapping
