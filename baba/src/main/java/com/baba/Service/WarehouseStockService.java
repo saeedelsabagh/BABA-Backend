@@ -82,6 +82,45 @@ public class WarehouseStockService {
         }).toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<WarehouseStockDTO> getLowStockItems() {
+        return stockRepository.findLowStockItems().stream().map(this::convertBasicToDTO).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public long countLowStockItems() {
+        return stockRepository.countLowStockItems();
+    }
+
+    @Transactional
+    public WarehouseStockDTO updateLowStockThreshold(Long stockId, Integer threshold, Long version) {
+        if (stockId == null || threshold == null || threshold < 0) {
+            throw new BusinessRuleException("أدخل حد تنبيه صحيحًا لا يقل عن صفر.");
+        }
+        WarehouseStock stock = stockRepository.findByIdForUpdate(stockId)
+                .orElseThrow(() -> new ResourceNotFoundException("Warehouse stock not found: " + stockId));
+        if (version == null || !version.equals(stock.getVersion())) {
+            throw new BusinessRuleException("تغيرت بيانات المخزون. حدّث الصفحة ثم حاول مرة أخرى.");
+        }
+        stock.setLowStockThreshold(threshold);
+        stockRepository.flush();
+        return convertBasicToDTO(stock);
+    }
+
+    private WarehouseStockDTO convertBasicToDTO(WarehouseStock stock) {
+        WarehouseStockDTO dto = new WarehouseStockDTO();
+        dto.setId(stock.getId());
+        dto.setWarehouseId(stock.getWarehouse().getId());
+        dto.setWarehouseName(stock.getWarehouse().getName());
+        dto.setProductId(stock.getProduct().getId());
+        dto.setProductName(stock.getProduct().getName());
+        dto.setProductCode(stock.getProduct().getCode());
+        dto.setQuantity(stock.getQuantity());
+        dto.setLowStockThreshold(stock.getLowStockThreshold());
+        dto.setVersion(stock.getVersion());
+        return dto;
+    }
+
     public WarehouseStockDTO addProductToWarehouse(WarehouseStockDTO dto) {
         if (dto == null || dto.getWarehouseId() == null
                 || dto.getProductId() == null || dto.getQuantity() == null) {
@@ -94,6 +133,9 @@ public class WarehouseStockService {
             throw new BusinessRuleException(
                     "Initial stock quantity cannot be negative"
             );
+        }
+        if (dto.getLowStockThreshold() != null && dto.getLowStockThreshold() < 0) {
+            throw new BusinessRuleException("Low stock threshold cannot be negative");
         }
 
         if (stockRepository.findByWarehouseIdAndProductId(
@@ -148,6 +190,12 @@ public class WarehouseStockService {
         }
 
         int difference = dto.getQuantity() - stock.getQuantity();
+        if (dto.getLowStockThreshold() != null) {
+            if (dto.getLowStockThreshold() < 0) {
+                throw new BusinessRuleException("Low stock threshold cannot be negative");
+            }
+            stock.setLowStockThreshold(dto.getLowStockThreshold());
+        }
         if (difference != 0) {
             InventoryMovement adjustment = new InventoryMovement();
             adjustment.setProduct(stock.getProduct());
@@ -208,6 +256,7 @@ public class WarehouseStockService {
         stock.setWarehouse(warehouse);
         stock.setProduct(product);
         stock.setQuantity(dto.getQuantity());
+        stock.setLowStockThreshold(dto.getLowStockThreshold() == null ? 0 : dto.getLowStockThreshold());
         return stock;
     }
 
@@ -277,6 +326,7 @@ public class WarehouseStockService {
         dto.setProductName(stock.getProduct().getName());
         dto.setProductCode(stock.getProduct().getCode());
         dto.setQuantity(stock.getQuantity());
+        dto.setLowStockThreshold(stock.getLowStockThreshold());
         dto.setVersion(stock.getVersion());
         if (!CustomerPrivacyAccess.isAdmin()) return dto;
         Long supplierId = supplierId(stock, latestPurchase);

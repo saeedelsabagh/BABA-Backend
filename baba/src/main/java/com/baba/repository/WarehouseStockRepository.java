@@ -28,6 +28,17 @@ public interface WarehouseStockRepository extends JpaRepository<WarehouseStock, 
 
     Optional<WarehouseStock> findByWarehouseIdAndProductId(Long warehouseId, Long productId);
 
+    @Query("select stock from WarehouseStock stock " +
+            "join fetch stock.product product " +
+            "join fetch stock.warehouse warehouse " +
+            "where product.active = true and stock.lowStockThreshold > 0 and stock.quantity <= stock.lowStockThreshold " +
+            "order by stock.quantity asc, product.name asc, warehouse.name asc")
+    List<WarehouseStock> findLowStockItems();
+
+    @Query("select count(stock) from WarehouseStock stock " +
+            "where stock.product.active = true and stock.lowStockThreshold > 0 and stock.quantity <= stock.lowStockThreshold")
+    long countLowStockItems();
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select stock from WarehouseStock stock " +
             "where stock.warehouse.id = :warehouseId and stock.product.id = :productId")

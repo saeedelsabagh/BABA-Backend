@@ -28,6 +28,10 @@ public class WarehouseStock {
     @Column(nullable = false)
     private int quantity = 0;
 
+    @Min(0)
+    @Column(name = "low_stock_threshold", nullable = false, columnDefinition = "integer default 0")
+    private int lowStockThreshold = 0;
+
     @Version
     private Long version;
 
@@ -51,6 +55,9 @@ public class WarehouseStock {
     public int getQuantity() {
         return quantity;
     }
+
+    public int getLowStockThreshold() { return lowStockThreshold; }
+    public void setLowStockThreshold(int value) { this.lowStockThreshold = value; }
 
     public Long getValuationSupplierId() { return valuationSupplierId; }
     public void setValuationSupplierId(Long value) { this.valuationSupplierId = value; }

@@ -36,6 +36,24 @@ public class WarehouseStockController {
         return stockService.getWarehouseItems(warehouseId);
     }
 
+    @GetMapping("/api/warehouse-stocks/low-stock")
+    public List<WarehouseStockDTO> getLowStockItems() {
+        return stockService.getLowStockItems();
+    }
+
+    @GetMapping("/api/warehouse-stocks/low-stock/count")
+    public long countLowStockItems() {
+        return stockService.countLowStockItems();
+    }
+
+    public record LowStockThresholdRequest(Integer threshold, Long version) {}
+
+    @PutMapping("/api/warehouse-stocks/{stockId}/low-stock-threshold")
+    public WarehouseStockDTO updateLowStockThreshold(@PathVariable Long stockId,
+            @RequestBody LowStockThresholdRequest request) {
+        return stockService.updateLowStockThreshold(stockId, request.threshold(), request.version());
+    }
+
     @PostMapping("/api/warehouses/{warehouseId}/items")
     @ResponseStatus(HttpStatus.CREATED)
     public WarehouseStockDTO addProductToWarehouse(

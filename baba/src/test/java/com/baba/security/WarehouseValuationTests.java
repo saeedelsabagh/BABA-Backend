@@ -32,6 +32,28 @@ class WarehouseValuationTests {
 
     @AfterEach void clearRole() { SecurityContextHolder.clearContext(); }
 
+    @Test void lowStockAlertsRespectThresholdAndUpdate() {
+        long before = stockService.countLowStockItems();
+        Long[] ids = tx.execute(status -> {
+            Warehouse warehouse = new Warehouse(); warehouse.setName("Low stock test " + System.nanoTime()); em.persist(warehouse);
+            Product low = product("Low stock item " + System.nanoTime());
+            Product enough = product("Enough stock item " + System.nanoTime());
+            WarehouseStock first = new WarehouseStock(); first.setWarehouse(warehouse); first.setProduct(low);
+            first.setQuantity(2); first.setLowStockThreshold(3); em.persist(first);
+            WarehouseStock second = new WarehouseStock(); second.setWarehouse(warehouse); second.setProduct(enough);
+            second.setQuantity(4); second.setLowStockThreshold(3); em.persist(second);
+            em.flush();
+            return new Long[]{first.getId(), second.getId()};
+        });
+        var alerts = stockService.getLowStockItems();
+        assertEquals(before + 1, stockService.countLowStockItems());
+        assertTrue(alerts.stream().anyMatch(item -> item.getId().equals(ids[0])));
+        assertFalse(alerts.stream().anyMatch(item -> item.getId().equals(ids[1])));
+        var first = alerts.stream().filter(item -> item.getId().equals(ids[0])).findFirst().orElseThrow();
+        stockService.updateLowStockThreshold(ids[0], 1, first.getVersion());
+        assertEquals(before, stockService.countLowStockItems());
+    }
+
     private void role(String role) {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 "valuation-test", "", List.of(new SimpleGrantedAuthority("ROLE_" + role))));

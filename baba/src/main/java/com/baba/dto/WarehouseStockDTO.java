@@ -18,6 +18,9 @@ public class WarehouseStockDTO {
     @Min(value = 0, message = "Quantity cannot be negative")
     private Integer quantity;
 
+    @Min(value = 0, message = "Low stock threshold cannot be negative")
+    private Integer lowStockThreshold;
+
     // يرجع مع بيانات المخزون ويُرسل عند التحديث للتحقق من عدم تغيّره بالتزامن.
     private Long version;
 
@@ -59,6 +62,8 @@ public class WarehouseStockDTO {
         return quantity;
     }
 
+    public Integer getLowStockThreshold() { return lowStockThreshold; }
+
     public Long getVersion() {
         return version;
     }
@@ -94,6 +99,8 @@ public class WarehouseStockDTO {
     public void setQuantity(Integer quantity) {
         this.quantity = quantity;
     }
+
+    public void setLowStockThreshold(Integer value) { this.lowStockThreshold = value; }
 
     public void setVersion(Long version) {
         this.version = version;

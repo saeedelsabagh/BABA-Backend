@@ -37,11 +37,12 @@ public class WarehouseProductCreationService {
     }
 
     public record CreateRequest(String name, String unit, String code, String description,
-            BigDecimal purchasePrice, BigDecimal wholesalePrice, BigDecimal retailPrice, Integer quantity) {}
+            BigDecimal purchasePrice, BigDecimal wholesalePrice, BigDecimal retailPrice, Integer quantity,
+            Integer lowStockThreshold) {}
 
     public record UpdateRequest(String name, String unit, String code, String description,
             BigDecimal purchasePrice, BigDecimal wholesalePrice, BigDecimal retailPrice,
-            Integer quantity, Long version) {}
+            Integer quantity, Integer lowStockThreshold, Long version) {}
 
     @Transactional
     public WarehouseStockDTO create(Long warehouseId, CreateRequest request) {
@@ -51,6 +52,7 @@ public class WarehouseProductCreationService {
                 || (request.code() != null && request.code().length() > 80)
                 || (request.description() != null && request.description().length() > 255)
                 || request.quantity() == null || request.quantity() < 0
+                || (request.lowStockThreshold() != null && request.lowStockThreshold() < 0)
                 || request.purchasePrice() == null || request.purchasePrice().signum() < 0
                 || request.wholesalePrice() == null || request.wholesalePrice().signum() < 0
                 || request.retailPrice() == null || request.retailPrice().signum() < 0) {
@@ -79,6 +81,7 @@ public class WarehouseProductCreationService {
         stock.setWarehouseId(warehouseId);
         stock.setProductId(productId);
         stock.setQuantity(request.quantity());
+        stock.setLowStockThreshold(request.lowStockThreshold() == null ? 0 : request.lowStockThreshold());
         return stocks.addProductToWarehouse(stock);
     }
 
@@ -90,6 +93,7 @@ public class WarehouseProductCreationService {
                 || (request.code() != null && request.code().length() > 80)
                 || (request.description() != null && request.description().length() > 255)
                 || request.quantity() == null || request.quantity() < 0 || request.version() == null
+                || (request.lowStockThreshold() != null && request.lowStockThreshold() < 0)
                 || request.purchasePrice() == null || request.purchasePrice().signum() < 0
                 || request.wholesalePrice() == null || request.wholesalePrice().signum() < 0
                 || request.retailPrice() == null || request.retailPrice().signum() < 0) {
@@ -119,6 +123,7 @@ public class WarehouseProductCreationService {
         stock.setWarehouseId(current.getWarehouse().getId());
         stock.setProductId(productId);
         stock.setQuantity(request.quantity());
+        stock.setLowStockThreshold(request.lowStockThreshold() == null ? current.getLowStockThreshold() : request.lowStockThreshold());
         stock.setVersion(request.version());
         return stocks.updateWarehouseStock(stockId, stock);
     }
