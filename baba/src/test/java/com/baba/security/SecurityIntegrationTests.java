@@ -36,6 +36,37 @@ class SecurityIntegrationTests {
   req.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
   return http.send(req.build(),HttpResponse.BodyHandlers.ofString());
  }
+ @Test void manufacturingRequestsValidateNestedNotes()throws Exception{
+  String admin=jwt.issue(users.findByEmail("admin@example.test").orElseThrow());
+  String longNote="x".repeat(1001);
+  var payload=Map.of("manufacturer","Test factory","notes",longNote,
+   "materials",List.of(Map.of("notes",longNote)),"products",List.of(Map.of("notes",longNote)),
+   "returns",List.of(Map.of("notes",longNote)));
+  for(String method:List.of("POST","PUT")){
+   var response=call(method,"/api/external-manufacturing"+(method.equals("PUT")?"/999999":""),admin,payload);
+   assertEquals(400,response.statusCode(),response.body());
+   var errors=body(response).get("validationErrors");
+   for(String field:List.of("notes","materials[0].notes","products[0].notes","returns[0].notes"))
+    assertTrue(errors.has(field),field+" missing from "+response.body());
+  }
+ }
+ @Test void manufacturingStockMovementsCannotBeEditedOrDeletedDirectly()throws Exception{
+  String admin=jwt.issue(users.findByEmail("admin@example.test").orElseThrow());
+  long[] ids=privacyTransaction.execute(status->{
+   var product=new com.baba.entity.Product();product.setName("Manufacturing movement product "+System.nanoTime());privacyEntities.persist(product);
+   var warehouse=new com.baba.entity.Warehouse();warehouse.setName("Manufacturing movement warehouse "+System.nanoTime());privacyEntities.persist(warehouse);
+   var outgoing=new com.baba.entity.InventoryMovement();outgoing.setProduct(product);outgoing.setWarehouse(warehouse);
+   outgoing.setType(com.baba.enums.MovementType.OUT);outgoing.setQuantity(1);outgoing.setNotes("أمر تصنيع MO-2026-001 - صرف خامة");privacyEntities.persist(outgoing);
+   var incoming=new com.baba.entity.InventoryMovement();incoming.setProduct(product);incoming.setWarehouse(warehouse);
+   incoming.setType(com.baba.enums.MovementType.IN);incoming.setQuantity(1);incoming.setNotes("أمر تصنيع MO-2026-001 - استلام منتج");privacyEntities.persist(incoming);
+   privacyEntities.flush();return new long[]{outgoing.getId(),incoming.getId(),product.getId(),warehouse.getId()};
+  });
+  for(long movementId:List.of(ids[0],ids[1])){
+   var body=Map.of("productId",ids[2],"warehouseId",ids[3],"type","IN","quantity",1);
+   assertEquals(400,call("PUT","/api/inventory-movements/"+movementId,admin,body).statusCode());
+   assertEquals(400,call("DELETE","/api/inventory-movements/"+movementId,admin,null).statusCode());
+  }
+ }
  @Test void purchasePaymentsAndSalesWithSamePersonNetCorrectly()throws Exception{
   var adminUser=users.saveAndFlush(new User("Net admin","net-admin@example.test",passwords.encode("Admin123"),Role.ADMIN));
   String admin=jwt.issue(adminUser);
@@ -282,6 +313,10 @@ class SecurityIntegrationTests {
   assertEquals(404,call("DELETE","/api/customer-prices/"+ids[4],worker,null).statusCode());
   assertEquals(403,call("GET","/api/inventory-movements",worker,null).statusCode());
   assertEquals(200,call("GET","/api/inventory-movements",admin,null).statusCode());
+  var publicLedger=call("GET","/api/customers/"+publicId+"/ledger/page",worker,null);
+  assertEquals(200,publicLedger.statusCode());assertEquals(0,body(publicLedger).get("totalElements").asLong());
+  assertEquals(404,call("GET","/api/customers/"+privateId+"/ledger/page",worker,null).statusCode());
+  assertEquals(1,body(call("GET","/api/customers/"+publicId+"/ledger/page",admin,null)).get("totalElements").asLong());
   for(String path:List.of("/api/invoices","/api/invoices/page","/api/transactions","/api/transactions/page","/api/receipts","/api/customer-prices","/api/returns-waste","/api/customers/"+publicId+"/transactions")){
    var response=call("GET",path,worker,null);assertEquals(200,response.statusCode(),path+" "+response.body());assertFalse(response.body().contains("PRIVATE-PROOF"),path);
   }

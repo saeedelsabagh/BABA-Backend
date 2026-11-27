@@ -3,8 +3,6 @@ package com.baba.Service;
 import com.baba.dto.StockReturnWasteDTO;
 import com.baba.dto.ReturnableInvoiceItemDTO;
 import com.baba.entity.*;
-import com.baba.enums.InvoiceDirection;
-import com.baba.enums.InvoiceStatus;
 import com.baba.enums.InvoiceType;
 import com.baba.enums.CustomerCategory;
 import com.baba.enums.MovementType;
@@ -13,6 +11,8 @@ import com.baba.exception.BusinessRuleException;
 import com.baba.exception.InsufficientStockException;
 import com.baba.exception.ResourceNotFoundException;
 import com.baba.repository.*;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
@@ -20,6 +20,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Arrays;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -33,6 +38,7 @@ public class StockReturnWasteService {
     private final InvoiceItemRepository invoiceItemRepository;
     private final CustomerRepository customerRepository;
     private final ProductService productService;
+    private final EntityManager entityManager;
 
     public StockReturnWasteService(StockReturnWasteRepository operationRepository,
                                    ProductRepository productRepository,
@@ -42,7 +48,8 @@ public class StockReturnWasteService {
                                    InvoiceRepository invoiceRepository,
                                    InvoiceItemRepository invoiceItemRepository,
                                    CustomerRepository customerRepository,
-                                   ProductService productService) {
+                                   ProductService productService,
+                                   EntityManager entityManager) {
         this.operationRepository = operationRepository;
         this.productRepository = productRepository;
         this.warehouseRepository = warehouseRepository;
@@ -52,6 +59,7 @@ public class StockReturnWasteService {
         this.invoiceItemRepository = invoiceItemRepository;
         this.customerRepository = customerRepository;
         this.productService = productService;
+        this.entityManager = entityManager;
     }
 
     @Transactional(readOnly = true)
@@ -73,24 +81,31 @@ public class StockReturnWasteService {
         if (customerId != null) {
             customerRepository.findById(customerId).orElseThrow(() -> new ResourceNotFoundException("العميل غير موجود."));
         }
+        InvoiceType effectiveType = customerId == null && invoiceType == null ? InvoiceType.SMALL_WHOLESALE : invoiceType;
+        List<Invoice> invoices = invoiceRepository.findReturnableSales(date.atStartOfDay(),
+                date.plusDays(1).atStartOfDay(), customerId, effectiveType);
+        if (invoices.isEmpty()) return List.of();
+        Map<Long, List<InvoiceItem>> itemsByInvoice = invoiceItemRepository.findByInvoiceIdInAndActiveTrue(
+                invoices.stream().map(Invoice::getId).toList()).stream()
+                .filter(item -> item.getQuantity() > item.getReturnedQuantity())
+                .collect(Collectors.groupingBy(item -> item.getInvoice().getId()));
+        List<Long> itemIds = itemsByInvoice.values().stream().flatMap(List::stream).map(InvoiceItem::getId).toList();
+        Map<Long, Long> warehouseByItem = new HashMap<>();
+        if (!itemIds.isEmpty()) {
+            for (Object[] movement : movementRepository.findLatestWarehouseByInvoiceItemIds(itemIds, List.of(-1L))) {
+                warehouseByItem.put((Long) movement[0], (Long) movement[1]);
+            }
+        }
         List<ReturnableInvoiceItemDTO> result = new ArrayList<>();
-        for (Invoice invoice : invoiceRepository.findAllByOrderByCreatedAtDesc()) {
-            if (invoice.getDirection() != InvoiceDirection.SALE || invoice.getStatus() != InvoiceStatus.CONFIRMED
-                    || (invoiceType != null && invoice.getType() != invoiceType) || invoice.getCreatedAt() == null
-                    || !invoice.getCreatedAt().toLocalDate().equals(date)) continue;
+        for (Invoice invoice : invoices) {
             Long actualCustomerId = invoice.getCustomer() == null ? null : invoice.getCustomer().getId();
-            if (customerId != null && !customerId.equals(actualCustomerId)) continue;
-            if (customerId == null && invoiceType == null && invoice.getType() != InvoiceType.SMALL_WHOLESALE) continue;
-            for (InvoiceItem item : invoiceItemRepository.findByInvoiceIdAndActiveTrue(invoice.getId())) {
+            for (InvoiceItem item : itemsByInvoice.getOrDefault(invoice.getId(), List.of())) {
                 int available = item.getQuantity() - item.getReturnedQuantity();
-                if (available <= 0) continue;
                 ReturnableInvoiceItemDTO row = new ReturnableInvoiceItemDTO();
                 row.setInvoiceItemId(item.getId()); row.setInvoiceId(invoice.getId());
                 row.setInvoiceNumber(invoice.getInvoiceNumber()); row.setInvoiceDate(date); row.setInvoiceType(invoice.getType());
                 row.setCustomerId(actualCustomerId); row.setCustomerName(invoice.getCustomer() == null ? null : invoice.getCustomer().getName());
-                movementRepository.findByInvoiceItemIdOrderByCreatedAtDescIdDesc(item.getId()).stream()
-                        .filter(movement -> movement.getType() == MovementType.OUT)
-                        .findFirst().ifPresent(movement -> row.setWarehouseId(movement.getWarehouse().getId()));
+                row.setWarehouseId(warehouseByItem.get(item.getId()));
                 row.setProductId(item.getProduct().getId()); row.setProductName(item.getProductName());
                 row.setProductCode(item.getProduct().getCode()); row.setUnit(item.getProduct().getUnit());
                 row.setSoldQuantity(item.getQuantity()); row.setReturnedQuantity(item.getReturnedQuantity());
@@ -104,21 +119,25 @@ public class StockReturnWasteService {
     public StockReturnWasteDTO create(StockReturnWasteDTO dto) {
         validate(dto);
         StockReturnWaste operation = new StockReturnWaste();
-        ReturnContext context = prepareContext(dto, null);
+        ReturnContext context = prepareContext(dto);
+        Customer lockedCustomer = lockCustomers(context.customer() == null ? null : context.customer().getId())
+                .get(dto.getCustomerId());
         applyDetails(operation, dto, context);
         operation.setOperationNumber("PENDING-" + System.nanoTime());
         operationRepository.saveAndFlush(operation);
         String prefix = operation.getType() == StockOperationType.RETURN ? "RT" : "DS";
         operation.setOperationNumber(String.format("%s-%d-%05d", prefix, operation.getOperationDate().getYear(), operation.getId()));
-        applyStock(operation);
+        applyStock(operation, lockedCustomer);
         operationRepository.save(operation);
         return toDTO(operation);
     }
 
     public StockReturnWasteDTO update(Long id, StockReturnWasteDTO dto) {
         validate(dto);
-        StockReturnWaste operation = find(id);
-        ReturnContext context = prepareContext(dto, operation);
+        StockReturnWaste operation = findForUpdate(id);
+        ReturnContext context = prepareContext(dto);
+        Map<Long, Customer> lockedCustomers = lockCustomers(
+                operation.getCustomer() == null ? null : operation.getCustomer().getId(), dto.getCustomerId());
         Product nextProduct = context.product();
         Warehouse nextWarehouse = context.warehouse();
         boolean sameStockKey = operation.getProduct().getId().equals(nextProduct.getId())
@@ -134,10 +153,11 @@ public class StockReturnWasteService {
         }
 
         reverseInvoiceReturn(operation);
-        reverseCustomerBalance(operation);
+        reverseCustomerBalance(operation, lockedCustomers.get(
+                operation.getCustomer() == null ? null : operation.getCustomer().getId()));
         applyDetails(operation, dto, context);
         applyInvoiceReturn(operation);
-        applyCustomerBalance(operation);
+        applyCustomerBalance(operation, lockedCustomers.get(dto.getCustomerId()));
         InventoryMovement movement = operation.getMovement();
         if (movement == null) {
             movement = new InventoryMovement();
@@ -149,10 +169,12 @@ public class StockReturnWasteService {
     }
 
     public void delete(Long id) {
-        StockReturnWaste operation = find(id);
+        StockReturnWaste operation = findForUpdate(id);
+        Customer lockedCustomer = lockCustomers(operation.getCustomer() == null ? null : operation.getCustomer().getId())
+                .get(operation.getCustomer() == null ? null : operation.getCustomer().getId());
         changeStock(operation.getWarehouse(), operation.getProduct(), -signedDelta(operation.getType(), operation.getQuantity()));
         reverseInvoiceReturn(operation);
-        reverseCustomerBalance(operation);
+        reverseCustomerBalance(operation, lockedCustomer);
         if (operation.getMovement() != null) {
             InventoryMovement movement = operation.getMovement();
             operation.setMovement(null);
@@ -164,10 +186,20 @@ public class StockReturnWasteService {
 
     public void deleteForInvoiceItems(List<Long> itemIds) {
         if (itemIds == null || itemIds.isEmpty()) return;
-        for (StockReturnWaste operation : operationRepository.findForInvoiceItems(itemIds)) {
+        List<StockReturnWaste> operations = new ArrayList<>();
+        for (Long operationId : operationRepository.findIdsForInvoiceItems(itemIds).stream().sorted().toList()) {
+            StockReturnWaste operation = lockOperation(operationId);
+            if (operation == null || operation.getInvoiceItem() == null
+                    || !itemIds.contains(operation.getInvoiceItem().getId())) continue;
+            operations.add(operation);
+        }
+        Map<Long, Customer> lockedCustomers = lockCustomers(operations.stream()
+                .map(StockReturnWaste::getCustomer).filter(Objects::nonNull).map(Customer::getId).toArray(Long[]::new));
+        for (StockReturnWaste operation : operations) {
             changeStock(operation.getWarehouse(), operation.getProduct(), -signedDelta(operation.getType(), operation.getQuantity()));
             reverseInvoiceReturn(operation);
-            reverseCustomerBalance(operation);
+            reverseCustomerBalance(operation, lockedCustomers.get(
+                    operation.getCustomer() == null ? null : operation.getCustomer().getId()));
             if (operation.getMovement() != null) {
                 InventoryMovement movement = operation.getMovement();
                 operation.setMovement(null);
@@ -182,11 +214,15 @@ public class StockReturnWasteService {
     public void detachCustomer(Long customerId) {
         Customer customer = customerRepository.findById(customerId).orElse(null);
         if (customer == null) return;
-        List<StockReturnWaste> operations = operationRepository.findByCustomerId(customerId);
-        for (StockReturnWaste operation : operations) {
+        List<StockReturnWaste> operations = new ArrayList<>();
+        for (Long operationId : operationRepository.findIdsByCustomerId(customerId)) {
+            StockReturnWaste operation = lockOperation(operationId);
+            if (operation == null || operation.getCustomer() == null
+                    || !customerId.equals(operation.getCustomer().getId())) continue;
             operation.setCustomerDisplayName(customer.getName());
             operation.setCustomer(null);
             operation.setCustomerBalanceImpact(BigDecimal.ZERO);
+            operations.add(operation);
         }
         operationRepository.saveAll(operations);
     }
@@ -210,80 +246,23 @@ public class StockReturnWasteService {
             throw new BusinessRuleException("الملاحظات يجب ألا تزيد عن 1000 حرف.");
     }
 
-    private ReturnContext prepareContext(StockReturnWasteDTO dto, StockReturnWaste current) {
+    private ReturnContext prepareContext(StockReturnWasteDTO dto) {
         Product product = findProduct(dto.getProductId());
-        InvoiceItem invoiceItem = null;
-        Customer customer = null;
+        Customer customer = dto.getCustomerId() == null ? null
+                : customerRepository.findById(dto.getCustomerId())
+                        .orElseThrow(() -> new ResourceNotFoundException("العميل غير موجود."));
         BigDecimal soldUnitPrice = BigDecimal.ZERO;
-        BigDecimal returnValue = BigDecimal.ZERO;
-        if (dto.getType() == StockOperationType.RETURN) {
-            if (dto.getInvoiceItemId() == null && current == null)
-                throw new BusinessRuleException("اختر صنفًا من فاتورة بيع أصلية للمرتجع.");
-            if (dto.getInvoiceItemId() != null) {
-                invoiceItem = invoiceItemRepository.findById(dto.getInvoiceItemId())
-                        .orElseThrow(() -> new ResourceNotFoundException("سطر الفاتورة غير موجود."));
-                Invoice sale = invoiceItem.getInvoice();
-                if (!invoiceItem.isActive() || sale.getDirection() != InvoiceDirection.SALE
-                        || sale.getStatus() != InvoiceStatus.CONFIRMED
-                        || !invoiceItem.getProduct().getId().equals(product.getId()))
-                    throw new BusinessRuleException("صنف المرتجع لا يطابق فاتورة بيع صالحة.");
-                Long saleCustomerId = sale.getCustomer() == null ? null : sale.getCustomer().getId();
-                if (!java.util.Objects.equals(saleCustomerId, dto.getCustomerId()))
-                    throw new BusinessRuleException("عميل المرتجع لا يطابق عميل الفاتورة.");
-                boolean correctWarehouse = movementRepository.findByInvoiceItemIdOrderByCreatedAtDescIdDesc(invoiceItem.getId())
-                        .stream().anyMatch(m -> m.getType() == MovementType.OUT && m.getWarehouse().getId().equals(dto.getWarehouseId()));
-                if (!correctWarehouse) throw new BusinessRuleException("مخزن المرتجع لا يطابق مخزن الفاتورة.");
-                int alreadyReturned = invoiceItem.getReturnedQuantity()
-                        - (current != null && current.getInvoiceItem() != null
-                        && current.getInvoiceItem().getId().equals(invoiceItem.getId()) ? current.getQuantity() : 0);
-                if (alreadyReturned + dto.getQuantity() > invoiceItem.getQuantity())
-                    throw new BusinessRuleException("كمية المرتجع أكبر من الكمية المتبقية في الفاتورة.");
-                customer = sale.getCustomer();
-                BigDecimal lineNet = invoiceItem.getLineTotal();
-                if (sale.getSubtotal().signum() > 0)
-                    lineNet = lineNet.multiply(sale.getTotal()).divide(sale.getSubtotal(), 2, java.math.RoundingMode.HALF_UP);
-                BigDecimal priorCredit = lineNet.multiply(BigDecimal.valueOf(alreadyReturned))
-                        .divide(BigDecimal.valueOf(invoiceItem.getQuantity()), 2, java.math.RoundingMode.HALF_UP);
-                BigDecimal nextCredit = lineNet.multiply(BigDecimal.valueOf(alreadyReturned + dto.getQuantity()))
-                        .divide(BigDecimal.valueOf(invoiceItem.getQuantity()), 2, java.math.RoundingMode.HALF_UP);
-                returnValue = nextCredit.subtract(priorCredit);
-                soldUnitPrice = returnValue.divide(BigDecimal.valueOf(dto.getQuantity()), 2, java.math.RoundingMode.HALF_UP);
-            } else {
-                if (dto.getCustomerId() != null)
-                    customer = customerRepository.findById(dto.getCustomerId()).orElseThrow(() -> new ResourceNotFoundException("العميل غير موجود."));
-                if (!hasBoughtProduct(customer, product))
-                    throw new BusinessRuleException("لا توجد فاتورة بيع مسجلة لهذا الصنف والعميل.");
-                CustomerCategory category = customer == null ? CustomerCategory.SMALL_WHOLESALE : customer.getCategory();
-                soldUnitPrice = productService.getApplicablePrice(category, customer, product,
-                        customer != null && customer.hasFixedPrices());
-                returnValue = soldUnitPrice.multiply(BigDecimal.valueOf(dto.getQuantity()));
-            }
-        } else if (dto.getCustomerId() != null) {
-            customer = customerRepository.findById(dto.getCustomerId()).orElseThrow(() -> new ResourceNotFoundException("العميل غير موجود."));
-            if (!hasBoughtProduct(customer, product))
-                throw new BusinessRuleException("العميل المحدد لم يشترِ هذا الصنف في أي فاتورة بيع؛ لا يمكن تسجيله كتالف على حسابه.");
-            soldUnitPrice = productService.getApplicablePrice(customer.getCategory(), customer, product,
-                    customer.hasFixedPrices());
+        if (dto.getType() == StockOperationType.RETURN || customer != null) {
+            CustomerCategory category = customer == null ? CustomerCategory.SMALL_WHOLESALE : customer.getCategory();
+            soldUnitPrice = productService.getApplicablePrice(category, customer, product,
+                    customer != null && customer.hasFixedPrices());
         }
         Warehouse warehouse = findWarehouse(dto.getWarehouseId());
         BigDecimal unitCost = getUnitCost(product);
         BigDecimal totalValue = dto.getType() == StockOperationType.RETURN
-                ? returnValue : unitCost.multiply(BigDecimal.valueOf(dto.getQuantity()));
-        return new ReturnContext(product, warehouse, invoiceItem, customer, unitCost, soldUnitPrice, totalValue);
-    }
-
-    private boolean hasBoughtProduct(Customer customer, Product product) {
-        List<Invoice> invoices = customer == null
-                ? invoiceRepository.findAllByOrderByCreatedAtDesc()
-                : invoiceRepository.findByCustomerIdOrderByCreatedAtDesc(customer.getId());
-        for (Invoice invoice : invoices) {
-            if (invoice.getDirection() != InvoiceDirection.SALE || invoice.getStatus() != InvoiceStatus.CONFIRMED)
-                continue;
-            if (customer == null && invoice.getType() != InvoiceType.SMALL_WHOLESALE) continue;
-            for (InvoiceItem item : invoiceItemRepository.findByInvoiceIdAndActiveTrue(invoice.getId()))
-                if (item.getProduct().getId().equals(product.getId()) && item.getQuantity() > 0) return true;
-        }
-        return false;
+                ? soldUnitPrice.multiply(BigDecimal.valueOf(dto.getQuantity()))
+                : unitCost.multiply(BigDecimal.valueOf(dto.getQuantity()));
+        return new ReturnContext(product, warehouse, null, customer, unitCost, soldUnitPrice, totalValue);
     }
 
     private void applyDetails(StockReturnWaste operation, StockReturnWasteDTO dto, ReturnContext context) {
@@ -313,8 +292,7 @@ public class StockReturnWasteService {
             operation.getInvoiceItem().setReturnedQuantity(Math.max(0, operation.getInvoiceItem().getReturnedQuantity() - operation.getQuantity()));
     }
 
-    private void applyCustomerBalance(StockReturnWaste operation) {
-        Customer customer = operation.getCustomer();
+    private void applyCustomerBalance(StockReturnWaste operation, Customer customer) {
         if (customer == null) {
             operation.setCustomerBalanceImpact(BigDecimal.ZERO);
             return;
@@ -328,15 +306,15 @@ public class StockReturnWasteService {
         operation.setCustomerBalanceImpact(before.subtract(after));
     }
 
-    private void reverseCustomerBalance(StockReturnWaste operation) {
-        if (operation.getCustomer() != null && operation.getCustomerBalanceImpact() != null)
-            operation.getCustomer().setBalance(operation.getCustomer().getBalance().add(operation.getCustomerBalanceImpact()));
+    private void reverseCustomerBalance(StockReturnWaste operation, Customer customer) {
+        if (customer != null && operation.getCustomerBalanceImpact() != null)
+            customer.setBalance(customer.getBalance().add(operation.getCustomerBalanceImpact()));
     }
 
-    private void applyStock(StockReturnWaste operation) {
+    private void applyStock(StockReturnWaste operation, Customer lockedCustomer) {
         changeStock(operation.getWarehouse(), operation.getProduct(), signedDelta(operation.getType(), operation.getQuantity()));
         applyInvoiceReturn(operation);
-        applyCustomerBalance(operation);
+        applyCustomerBalance(operation, lockedCustomer);
         InventoryMovement movement = new InventoryMovement();
         applyMovement(movement, operation);
         movementRepository.save(movement);
@@ -357,6 +335,8 @@ public class StockReturnWasteService {
 
     private void changeStock(Warehouse warehouse, Product product, int delta) {
         if (delta == 0) return;
+        warehouseRepository.findByIdForUpdate(warehouse.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("المخزن غير موجود."));
         WarehouseStock stock = stockRepository.findByWarehouseIdAndProductIdForUpdate(warehouse.getId(), product.getId()).orElse(null);
         if (stock == null) {
             if (delta < 0) throw new InsufficientStockException(product.getId(), warehouse.getId(), -delta, 0);
@@ -390,8 +370,40 @@ public class StockReturnWasteService {
         return warehouseRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("المخزن غير موجود."));
     }
 
-    private StockReturnWaste find(Long id) {
-        return operationRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("عملية المرتجع أو التالف غير موجودة."));
+    private StockReturnWaste findForUpdate(Long id) {
+        StockReturnWaste operation = lockOperation(id);
+        if (operation == null) throw new ResourceNotFoundException("عملية المرتجع أو التالف غير موجودة.");
+        return operation;
+    }
+
+    private StockReturnWaste lockOperation(Long id) {
+        StockReturnWaste operation = operationRepository.findByIdForUpdate(id).orElse(null);
+        if (operation == null) return null;
+        entityManager.refresh(operation, LockModeType.PESSIMISTIC_WRITE);
+        if (operation.getInvoiceItem() != null)
+            lockInvoiceItem(operation.getInvoiceItem().getId());
+        return operation;
+    }
+
+    private InvoiceItem lockInvoiceItem(Long id) {
+        InvoiceItem item = invoiceItemRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("سطر الفاتورة غير موجود."));
+        entityManager.refresh(item, LockModeType.PESSIMISTIC_WRITE);
+        return item;
+    }
+
+    private Map<Long, Customer> lockCustomers(Long... ids) {
+        List<Long> customerIds = Arrays.stream(ids).filter(Objects::nonNull).distinct().sorted().toList();
+        if (customerIds.isEmpty()) return new HashMap<>();
+        Map<Long, Customer> locked = new HashMap<>();
+        entityManager.flush();
+        customerIds.forEach(id -> {
+            Customer customer = customerRepository.findByIdForUpdate(id)
+                    .orElseThrow(() -> new ResourceNotFoundException("العميل غير موجود."));
+            entityManager.refresh(customer, LockModeType.PESSIMISTIC_WRITE);
+            locked.put(id, customer);
+        });
+        return locked;
     }
 
     private String trim(String value) { return value == null || value.isBlank() ? null : value.trim(); }

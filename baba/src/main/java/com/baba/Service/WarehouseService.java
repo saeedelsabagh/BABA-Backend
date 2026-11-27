@@ -75,7 +75,13 @@ public class WarehouseService {
     }
 
     public void delete(Long warehouseId) {
-        Warehouse warehouse = findWarehouse(warehouseId);
+        if (warehouseId == null) {
+            throw new BusinessRuleException("Warehouse ID is required");
+        }
+        Warehouse warehouse = warehouseRepository.findByIdForUpdate(warehouseId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Warehouse not found: " + warehouseId
+                ));
         if (stockRepository.existsByWarehouseId(warehouseId)
                 || movementRepository.existsByWarehouseId(warehouseId)) {
             throw new BusinessRuleException(

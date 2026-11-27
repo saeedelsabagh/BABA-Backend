@@ -1,9 +1,12 @@
 package com.baba.security;
 import com.baba.Service.InvoiceProductSearchService;
+import com.baba.Service.ProductService;
+import com.baba.dto.WarehouseStockDTO;
 import com.baba.entity.*;
 import com.baba.enums.*;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -16,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class InvoiceProductSearchTests {
  @Autowired EntityManager em;
  @Autowired InvoiceProductSearchService search;
+ @Autowired ProductService products;
  @Test void searchPagesStockAndUsesCorrectSaleAndPurchasePrices(){
   Warehouse w=new Warehouse();w.setName("Search warehouse");em.persist(w);
   Customer c=new Customer();c.setName("Search customer");c.setCategory(CustomerCategory.BIG_WHOLESALE);c.setHasFixedPrices(true);em.persist(c);
@@ -54,4 +58,41 @@ class InvoiceProductSearchTests {
   CustomerPrice fixedPrice=new CustomerPrice();fixedPrice.setCustomer(wholesale);fixedPrice.setProduct(product);fixedPrice.setPrice(new BigDecimal("11"));em.persist(fixedPrice);em.flush();
   assertEquals(0,new BigDecimal("11").compareTo(search.search("UnpricedSearchFixture",InvoiceType.BIG_WHOLESALE,InvoiceDirection.PURCHASE,wholesale.getId(),0,25).content().getFirst().unitPrice()));
  }
+
+ @Test void fixedPriceCustomerSeesPricedAndUnpricedStockInBothSearches(){
+  Warehouse first=new Warehouse();first.setName("Fixed search first");em.persist(first);
+  Warehouse second=new Warehouse();second.setName("Fixed search second");em.persist(second);
+  Customer customer=new Customer();customer.setName("Fixed search customer");customer.setCategory(CustomerCategory.BIG_WHOLESALE);customer.setHasFixedPrices(true);em.persist(customer);
+  Product special=new Product();special.setName("FixedSearch special");special.setWholesalePrice(new BigDecimal("30"));em.persist(special);
+  Product general=new Product();general.setName("FixedSearch general");general.setWholesalePrice(new BigDecimal("20"));em.persist(general);
+  Product fallback=new Product();fallback.setName("FixedSearch fallback");fallback.setWholesalePrice(new BigDecimal("17"));em.persist(fallback);
+  ProductPrice specialGeneral=new ProductPrice();specialGeneral.setProduct(special);specialGeneral.setCategory(PriceCategory.MEDIUM_WHOLESALE);specialGeneral.setPrice(new BigDecimal("30"));em.persist(specialGeneral);
+  ProductPrice generalPrice=new ProductPrice();generalPrice.setProduct(general);generalPrice.setCategory(PriceCategory.MEDIUM_WHOLESALE);generalPrice.setPrice(new BigDecimal("23"));em.persist(generalPrice);
+  CustomerPrice specialPrice=new CustomerPrice();specialPrice.setCustomer(customer);specialPrice.setProduct(special);specialPrice.setPrice(new BigDecimal("12"));em.persist(specialPrice);
+  stock(first,special,3);stock(first,general,5);stock(second,general,2);stock(second,fallback,4);em.flush();
+
+  List<WarehouseStockDTO> global=products.searchProductsGloballyForInvoice("FixedSearch",InvoiceType.BIG_WHOLESALE,customer.getId());
+  assertEquals(4,global.size());
+  assertEquals(4,products.searchProductsGloballyForInvoice("Fi xed Search",InvoiceType.BIG_WHOLESALE,customer.getId()).size());
+  assertEquals(1,products.searchProductsGloballyForInvoice("FixedSearchspecial",InvoiceType.BIG_WHOLESALE,customer.getId()).size());
+  assertEquals(4,search.search("Fi xed Search",InvoiceType.BIG_WHOLESALE,InvoiceDirection.SALE,customer.getId(),0,25).content().size());
+  assertEquals(1,search.search("FixedSearchspecial",InvoiceType.BIG_WHOLESALE,InvoiceDirection.SALE,customer.getId(),0,25).content().size());
+  assertEquals(4,search.search("Fi xed Search",InvoiceType.BIG_WHOLESALE,InvoiceDirection.PURCHASE,customer.getId(),0,25).content().size());
+  assertEquals(1,search.search("FixedSearchspecial",InvoiceType.BIG_WHOLESALE,InvoiceDirection.PURCHASE,customer.getId(),0,25).content().size());
+  assertEquals(0,priceFor(global,special.getId()).compareTo(new BigDecimal("12")));
+  assertEquals(0,priceFor(global,general.getId()).compareTo(new BigDecimal("23")));
+  assertEquals(0,priceFor(global,fallback.getId()).compareTo(new BigDecimal("17")));
+  List<WarehouseStockDTO> inFirst=products.searchProductsInWarehouseForInvoice(first.getId(),"FixedSearch",InvoiceType.BIG_WHOLESALE,customer.getId());
+  assertEquals(2,products.searchProductsInWarehouseForInvoice(first.getId(),"Fi xed Search",InvoiceType.BIG_WHOLESALE,customer.getId()).size());
+  assertEquals(1,products.searchProductsInWarehouseForInvoice(first.getId(),"FixedSearchspecial",InvoiceType.BIG_WHOLESALE,customer.getId()).size());
+  List<WarehouseStockDTO> inSecond=products.searchProductsInWarehouseForInvoice(second.getId(),"FixedSearch",InvoiceType.BIG_WHOLESALE,customer.getId());
+  assertEquals(2,inFirst.size());assertEquals(2,inSecond.size());
+  assertEquals(0,priceFor(inFirst,special.getId()).compareTo(new BigDecimal("12")));
+  assertEquals(0,priceFor(inFirst,general.getId()).compareTo(new BigDecimal("23")));
+  assertEquals(0,priceFor(inSecond,general.getId()).compareTo(new BigDecimal("23")));
+  assertEquals(0,priceFor(inSecond,fallback.getId()).compareTo(new BigDecimal("17")));
+ }
+
+ private void stock(Warehouse warehouse,Product product,int quantity){WarehouseStock stock=new WarehouseStock();stock.setWarehouse(warehouse);stock.setProduct(product);stock.setQuantity(quantity);em.persist(stock);}
+ private BigDecimal priceFor(List<WarehouseStockDTO> rows,Long productId){return rows.stream().filter(row->row.getProductId().equals(productId)).findFirst().orElseThrow().getUnitPrice();}
 }

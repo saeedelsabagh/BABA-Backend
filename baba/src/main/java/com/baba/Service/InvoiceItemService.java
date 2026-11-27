@@ -3,9 +3,7 @@ package com.baba.Service;
 import com.baba.dto.InvoiceItemDTO;
 import com.baba.entity.Invoice;
 import com.baba.entity.InvoiceItem;
-import com.baba.entity.InventoryMovement;
 import com.baba.entity.Product;
-import com.baba.enums.MovementType;
 import com.baba.enums.InvoiceDirection;
 import com.baba.exception.BusinessRuleException;
 import com.baba.exception.ResourceNotFoundException;
@@ -16,6 +14,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 @Service
 @Transactional
@@ -71,15 +72,22 @@ public class InvoiceItemService {
             return null;
         }
 
-        MovementType invoiceMovement = item.getInvoice().getDirection() == InvoiceDirection.PURCHASE
-                ? MovementType.IN : MovementType.OUT;
-        Long warehouseId = movementRepository.findByInvoiceItemIdOrderByCreatedAtDescIdDesc(item.getId())
-                .stream()
-                .filter(movement -> movement.getType() == invoiceMovement)
-                .findFirst()
-                .map(movement -> movement.getWarehouse().getId())
-                .orElse(null);
-        return convertToDTO(item, warehouseId);
+        return convertToDTO(item, warehouseIds(List.of(item)).get(item.getId()));
+    }
+
+    public Map<Long, Long> warehouseIds(List<InvoiceItem> items) {
+        if (items.isEmpty()) return Map.of();
+        List<Long> saleIds = items.stream().filter(item -> item.getInvoice().getDirection() != InvoiceDirection.PURCHASE)
+                .map(InvoiceItem::getId).toList();
+        List<Long> purchaseIds = items.stream().filter(item -> item.getInvoice().getDirection() == InvoiceDirection.PURCHASE)
+                .map(InvoiceItem::getId).toList();
+        Map<Long, Long> result = new HashMap<>();
+        for (Object[] row : movementRepository.findLatestWarehouseByInvoiceItemIds(
+                saleIds.isEmpty() ? List.of(-1L) : saleIds,
+                purchaseIds.isEmpty() ? List.of(-1L) : purchaseIds)) {
+            result.put((Long) row[0], (Long) row[1]);
+        }
+        return result;
     }
 
     public InvoiceItemDTO convertToDTO(InvoiceItem item, Long warehouseId) {

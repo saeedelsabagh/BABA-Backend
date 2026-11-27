@@ -11,6 +11,7 @@ import com.baba.enums.CustomerCategory;
 import com.baba.enums.InvoiceType;
 import com.baba.enums.PriceCategory;
 import com.baba.exception.BusinessRuleException;
+import com.baba.exception.DuplicateResourceException;
 import com.baba.exception.ResourceNotFoundException;
 import com.baba.repository.CustomerPriceRepository;
 import com.baba.repository.CustomerRepository;
@@ -25,7 +26,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Set;
 
 @Service
 @Transactional(readOnly = true)
@@ -62,7 +62,9 @@ public class ProductService {
 
     @Transactional
     public ProductDTO create(ProductDTO dto) {
-        return convertToDTO(productRepository.save(convertToEntity(dto)));
+        Product product = convertToEntity(dto);
+        rejectDuplicateName(product.getName(), null);
+        return convertToDTO(productRepository.save(product));
     }
 
     public List<ProductDTO> getAllProducts() {
@@ -80,6 +82,7 @@ public class ProductService {
     public ProductDTO update(Long productId, ProductDTO dto) {
         Product product = findProduct(productId);
         Product updatedValues = convertToEntity(dto);
+        rejectDuplicateName(updatedValues.getName(), productId);
         product.setName(updatedValues.getName());
         product.setCode(updatedValues.getCode());
         product.setDescription(updatedValues.getDescription());
@@ -132,17 +135,9 @@ public class ProductService {
         boolean useCustomerPrices = category == CustomerCategory.BIG_WHOLESALE
                 && customer.hasFixedPrices();
         String normalizedKeyword = normalizeKeyword(keyword);
-        Set<Long> customerPricedProducts = useCustomerPrices
-                ? customerPriceRepository.findByCustomerId(customer.getId()).stream()
-                        .map(price -> price.getProduct().getId())
-                        .collect(java.util.stream.Collectors.toSet())
-                : Set.of();
-
         return warehouseStockRepository
                 .searchAvailableAcrossWarehouses(normalizedKeyword)
                 .stream()
-                .filter(stock -> !useCustomerPrices
-                        || customerPricedProducts.contains(stock.getProduct().getId()))
                 .map(stock -> convertStockToDTO(
                         stock,
                         getApplicablePrice(category, customer, stock.getProduct(), useCustomerPrices)
@@ -198,17 +193,9 @@ public class ProductService {
         boolean useCustomerPrices = category == CustomerCategory.BIG_WHOLESALE
                 && customer.hasFixedPrices();
         String normalizedKeyword = normalizeKeyword(keyword);
-        Set<Long> customerPricedProducts = useCustomerPrices
-                ? customerPriceRepository.findByCustomerId(customer.getId()).stream()
-                        .map(price -> price.getProduct().getId())
-                        .collect(java.util.stream.Collectors.toSet())
-                : Set.of();
-
         return warehouseStockRepository
                 .searchAvailableInWarehouse(warehouseId, normalizedKeyword)
                 .stream()
-                .filter(stock -> !useCustomerPrices
-                        || customerPricedProducts.contains(stock.getProduct().getId()))
                 .map(stock -> convertStockToDTO(
                         stock,
                         getApplicablePrice(category, customer, stock.getProduct(), useCustomerPrices)
@@ -330,7 +317,7 @@ public class ProductService {
         }
 
         Product product = new Product();
-        product.setName(dto.getName().trim());
+        product.setName(dto.getName().strip().replaceAll("(?U)\\s+", " "));
         product.setCode(dto.getCode() == null ? null : dto.getCode().trim());
         product.setDescription(dto.getDescription());
         product.setUnit(dto.getUnit() == null || dto.getUnit().isBlank()
@@ -433,5 +420,14 @@ public class ProductService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Product not found: " + productId
                 ));
+    }
+
+    private void rejectDuplicateName(String name, Long currentId) {
+        String compactName = name.replaceAll("(?U)\\s+", "");
+        if (productRepository.findByNameWithoutSpaces(compactName).stream()
+                .anyMatch(product -> product.getName().replaceAll("(?U)\\s+", "").equals(compactName)
+                        && !product.getId().equals(currentId))) {
+            throw new DuplicateResourceException("Another product already uses this name");
+        }
     }
 }

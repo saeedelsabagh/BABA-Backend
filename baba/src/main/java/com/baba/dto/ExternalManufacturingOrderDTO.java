@@ -1,6 +1,7 @@
 package com.baba.dto;
 
 import com.baba.enums.ExternalManufacturingStatus;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -20,9 +21,9 @@ public class ExternalManufacturingOrderDTO {
     private Integer wastageQuantity = 0;
     @Size(max = 1000, message = "Notes must not exceed 1000 characters")
     private String notes;
-    private List<ExternalManufacturingLineDTO> materials = new ArrayList<>();
-    private List<ExternalManufacturingLineDTO> products = new ArrayList<>();
-    private List<ExternalManufacturingLineDTO> returns = new ArrayList<>();
+    private List<@Valid ExternalManufacturingLineDTO> materials = new ArrayList<>();
+    private List<@Valid ExternalManufacturingLineDTO> products = new ArrayList<>();
+    private List<@Valid ExternalManufacturingLineDTO> returns = new ArrayList<>();
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

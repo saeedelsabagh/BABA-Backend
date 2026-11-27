@@ -124,9 +124,30 @@ class WarehouseValuationTests {
             movement.setProduct(product); movement.setInvoiceItem(item); movement.setType(MovementType.IN);
             movement.setQuantity(1); em.persist(movement);
         });
-        WarehouseStockDTO latest = stockService.getWarehouseItems(ids[0]).get(0);
-        assertEquals("Latest trader", latest.getValuationSupplierName());
-        assertEquals(0, latest.getStockValue().compareTo(new BigDecimal("33.00")));
+        WarehouseStockDTO selected = stockService.getWarehouseItems(ids[0]).get(0);
+        assertEquals("Valuation trader", selected.getValuationSupplierName());
+        assertEquals(0, selected.getPurchaseUnitCost().compareTo(new BigDecimal("15.00")));
+        assertEquals(0, selected.getStockValue().compareTo(new BigDecimal("60.00")));
+
+        Long unpricedSupplierId = tx.execute(status -> {
+            Customer supplier = new Customer(); supplier.setName("Unpriced trader");
+            supplier.setCategory(CustomerCategory.BIG_WHOLESALE); em.persist(supplier); em.flush();
+            return supplier.getId();
+        });
+        assertTrue(stockService.getValuationSuppliers(selected.getId()).stream()
+                .anyMatch(option -> option.supplierId().equals(unpricedSupplierId) && option.price() == null));
+        WarehouseStockDTO manual = stockService.setValuationSupplier(selected.getId(), unpricedSupplierId, selected.getVersion());
+        assertEquals("Unpriced trader", manual.getValuationSupplierName());
+        assertEquals("MANUAL_PRICE", manual.getValuationStatus());
+        assertEquals(0, manual.getPurchaseUnitCost().compareTo(new BigDecimal("99.00")));
+        assertEquals(0, manual.getStockValue().compareTo(new BigDecimal("396.00")));
+        assertEquals(0, stockService.getWarehouseItems(ids[0]).get(0).getStockValue()
+                .compareTo(new BigDecimal("396.00")));
+
+        WarehouseStockDTO automatic = stockService.setValuationSupplier(selected.getId(), null, manual.getVersion());
+        assertEquals("Latest trader", automatic.getValuationSupplierName());
+        assertEquals(0, automatic.getPurchaseUnitCost().compareTo(new BigDecimal("8.25")));
+        assertEquals(0, automatic.getStockValue().compareTo(new BigDecimal("33.00")));
 
         role("EMPLOYEE");
         rows = stockService.getWarehouseItems(ids[0]);

@@ -17,8 +17,45 @@ import java.util.Optional;
 import java.time.LocalDateTime;
 
 public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
+    String DASHBOARD_SALE = "(i.direction is null or i.direction = com.baba.enums.InvoiceDirection.SALE " +
+            "or (i.direction = com.baba.enums.InvoiceDirection.PURCHASE and " +
+            "((i.customer is not null and i.invoiceNumber not like 'PUR-%') " +
+            "or i.invoiceNumber like 'RET-%' or i.invoiceNumber like 'DEMO-RETAIL%')))";
+    String DASHBOARD_PURCHASE = "(i.direction = com.baba.enums.InvoiceDirection.PURCHASE and not " +
+            "((i.customer is not null and i.invoiceNumber not like 'PUR-%') " +
+            "or i.invoiceNumber like 'RET-%' or i.invoiceNumber like 'DEMO-RETAIL%'))";
+    String DASHBOARD_INCLUDED_SALE = DASHBOARD_SALE + " and (i.status = com.baba.enums.InvoiceStatus.CONFIRMED " +
+            "or (i.type = com.baba.enums.InvoiceType.SMALL_WHOLESALE " +
+            "and i.status <> com.baba.enums.InvoiceStatus.CANCELLED))";
+
+    @Query("select i.type, count(i), coalesce(sum(i.total), 0), coalesce(sum(i.subtotal), 0), " +
+            "coalesce(sum(i.discount), 0) from Invoice i where " + DASHBOARD_INCLUDED_SALE + " group by i.type")
+    List<Object[]> dashboardSalesByType();
+
+    @Query("select month(i.createdAt), coalesce(sum(i.total), 0) from Invoice i where " +
+            DASHBOARD_INCLUDED_SALE + " and i.createdAt >= :start and i.createdAt < :end group by month(i.createdAt)")
+    List<Object[]> dashboardMonthlySales(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    @Query("select i.customer.id, coalesce(sum(case when " + DASHBOARD_PURCHASE +
+            " and i.status = com.baba.enums.InvoiceStatus.CONFIRMED then -i.total " +
+            "when " + DASHBOARD_INCLUDED_SALE + " then i.total else 0 end), 0) " +
+            "from Invoice i where i.customer is not null group by i.customer.id")
+    List<Object[]> dashboardCustomerInvoiceBalances();
+
+    @Query("select i.id, i.total from Invoice i where i.customer is null and " + DASHBOARD_INCLUDED_SALE)
+    List<Object[]> dashboardAnonymousInvoiceBalances();
 
     List<Invoice> findAllByOrderByCreatedAtDesc();
+
+    @Query("select i from Invoice i left join fetch i.customer c where " + DASHBOARD_SALE +
+            " and i.status = com.baba.enums.InvoiceStatus.CONFIRMED " +
+            "and i.createdAt >= :start and i.createdAt < :end " +
+            "and (:customerId is null or c.id = :customerId) " +
+            "and (:invoiceType is null or i.type = :invoiceType) order by i.createdAt desc")
+    List<Invoice> findReturnableSales(@Param("start") LocalDateTime start,
+                                      @Param("end") LocalDateTime end,
+                                      @Param("customerId") Long customerId,
+                                      @Param("invoiceType") InvoiceType invoiceType);
 
     @Query("select i from Invoice i left join fetch i.customer")
     List<Invoice> findAllWithCustomer();
@@ -69,15 +106,13 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
                              @Param("toDate") LocalDateTime toDate,
                              Pageable pageable);
 
-    @Query("select invoice, item, movement.warehouse.id from Invoice invoice " +
+    @Query("select invoice, item from Invoice invoice " +
             "left join fetch invoice.customer " +
             "left join InvoiceItem item on item.invoice = invoice and item.active = true " +
             "left join fetch item.product " +
-            "left join InventoryMovement movement on movement.invoiceItem = item " +
-            "and movement.type = com.baba.enums.MovementType.OUT " +
             "where invoice.id in :invoiceIds " +
-            "order by invoice.createdAt desc, invoice.id desc, item.id asc, movement.createdAt desc, movement.id desc")
-    List<Object[]> findPageInvoicesWithActiveItemsAndWarehouse(@Param("invoiceIds") Collection<Long> invoiceIds);
+            "order by invoice.createdAt desc, invoice.id desc, item.id asc")
+    List<Object[]> findPageInvoicesWithActiveItems(@Param("invoiceIds") Collection<Long> invoiceIds);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select invoice from Invoice invoice where invoice.id = :invoiceId")

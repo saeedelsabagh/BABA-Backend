@@ -54,7 +54,7 @@ public interface WarehouseStockRepository extends JpaRepository<WarehouseStock, 
             "join fetch stock.warehouse warehouse " +
             "where stock.quantity > 0 " +
             "and (:keyword = '' " +
-            "or lower(product.name) like lower(concat('%', :keyword, '%')) " +
+            "or replace(lower(product.name), ' ', '') like lower(concat('%', replace(:keyword, ' ', ''), '%')) " +
             "or lower(coalesce(product.code, '')) like lower(concat('%', :keyword, '%'))) " +
             "order by product.name, warehouse.name")
     List<WarehouseStock> searchAvailableAcrossWarehouses(
@@ -67,7 +67,7 @@ public interface WarehouseStockRepository extends JpaRepository<WarehouseStock, 
             "where warehouse.id = :warehouseId " +
             "and stock.quantity > 0 " +
             "and (:keyword = '' " +
-            "or lower(product.name) like lower(concat('%', :keyword, '%')) " +
+            "or replace(lower(product.name), ' ', '') like lower(concat('%', replace(:keyword, ' ', ''), '%')) " +
             "or lower(coalesce(product.code, '')) like lower(concat('%', :keyword, '%'))) " +
             "order by product.name, warehouse.name")
     List<WarehouseStock> searchAvailableInWarehouse(

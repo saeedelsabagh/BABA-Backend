@@ -3,6 +3,7 @@ package com.baba.controller;
 import com.baba.Service.ExternalManufacturingService;
 import com.baba.dto.ExternalManufacturingOrderDTO;
 import com.baba.enums.ExternalManufacturingStatus;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
@@ -22,10 +23,10 @@ public class ExternalManufacturingController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ExternalManufacturingOrderDTO create(@RequestBody ExternalManufacturingOrderDTO dto) { return service.create(dto); }
+    public ExternalManufacturingOrderDTO create(@Valid @RequestBody ExternalManufacturingOrderDTO dto) { return service.create(dto); }
 
     @PutMapping("/{id}")
-    public ExternalManufacturingOrderDTO update(@PathVariable Long id, @RequestBody ExternalManufacturingOrderDTO dto) { return service.update(id, dto); }
+    public ExternalManufacturingOrderDTO update(@PathVariable Long id, @Valid @RequestBody ExternalManufacturingOrderDTO dto) { return service.update(id, dto); }
 
     @PatchMapping("/{id}/status")
     @ResponseStatus(HttpStatus.NO_CONTENT)
