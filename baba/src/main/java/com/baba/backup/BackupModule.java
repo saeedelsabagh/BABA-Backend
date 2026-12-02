@@ -8,6 +8,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
+import software.amazon.awssdk.core.checksums.ResponseChecksumValidation;
+import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
@@ -43,6 +46,12 @@ public class BackupModule {
     S3Client backupS3Client(BackupSettings settings) {
         return S3Client.builder().endpointOverride(URI.create(settings.endpoint()))
                 .region(Region.of(settings.region()))
+                .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
+                .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
+                .overrideConfiguration(ClientOverrideConfiguration.builder()
+                        .apiCallAttemptTimeout(Duration.ofMinutes(10))
+                        .apiCallTimeout(Duration.ofHours(2))
+                        .build())
                 .credentialsProvider(StaticCredentialsProvider.create(
                         AwsBasicCredentials.create(settings.accessKey(), settings.secretKey())))
                 .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true)
@@ -51,7 +60,8 @@ public class BackupModule {
 
     @Bean BackupStore backupStore(S3Client s3, BackupSettings settings) { return new R2BackupStore(s3, settings.bucket(), settings.directory()); }
     @Bean BackupLock backupLock(DataSource dataSource) { return new MysqlBackupLock(dataSource); }
-    @Bean BackupService backupService(BackupSettings settings, BackupStore store, BackupLock lock) {
-        return new BackupService(settings, new MysqlDump(settings), store, lock);
+    @Bean BackupService backupService(BackupSettings settings, BackupStore store, BackupLock lock,
+            @Value("${app.backup.min-free-space-mb:500}") long minFreeSpaceMb) {
+        return new BackupService(settings, new MysqlDump(settings, minFreeSpaceMb * 1024L * 1024L), store, lock);
     }
 }

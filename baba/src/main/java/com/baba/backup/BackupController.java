@@ -21,9 +21,10 @@ public class BackupController {
     BackupController(BackupService service, BackupCatalog catalog) { this.service = service; this.catalog = catalog; }
 
     @PostMapping public ResponseEntity<BackupService.Result> run() {
-        var result = service.run();
+        var result = service.start();
         HttpStatus status = switch (result.status()) {
             case "BUSY" -> HttpStatus.CONFLICT;
+            case "RUNNING" -> HttpStatus.ACCEPTED;
             case "FAILED" -> HttpStatus.INTERNAL_SERVER_ERROR;
             case "PARTIAL" -> HttpStatus.BAD_GATEWAY;
             default -> HttpStatus.OK;

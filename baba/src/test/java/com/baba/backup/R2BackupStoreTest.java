@@ -31,6 +31,11 @@ class R2BackupStoreTest {
     private static final String NAME = "baba-20260101T030000Z-00000000000000000000000000000000.sql.gz";
     private static final String KEY = BackupService.PREFIX + NAME;
 
+    private static String sha256(Path file) throws Exception {
+        return java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
+    }
+
     private static void heads(S3Client client, long size) {
         when(client.headObject(any(HeadObjectRequest.class))).thenAnswer(invocation -> {
             HeadObjectRequest request = invocation.getArgument(0);
@@ -44,7 +49,7 @@ class R2BackupStoreTest {
         S3Client client = mock(S3Client.class);
         Path file = Files.writeString(temp.resolve("dump.sql.gz"), "compressed");
         heads(client, Files.size(file));
-        new R2BackupStore(client, "baba", temp).uploadAndVerify(KEY, file, Files.size(file));
+        new R2BackupStore(client, "baba", temp).uploadAndVerify(KEY, file, Files.size(file), sha256(file));
         ArgumentCaptor<PutObjectRequest> requests = ArgumentCaptor.forClass(PutObjectRequest.class);
         verify(client, times(2)).putObject(requests.capture(), any(RequestBody.class));
         assertEquals(KEY, requests.getAllValues().get(0).key());
@@ -61,7 +66,7 @@ class R2BackupStoreTest {
         when(client.headObject(any(HeadObjectRequest.class)))
                 .thenReturn(HeadObjectResponse.builder().contentLength(1L).build());
         assertThrows(IllegalStateException.class, () ->
-                new R2BackupStore(client, "baba", temp).uploadAndVerify(KEY, file, Files.size(file)));
+                new R2BackupStore(client, "baba", temp).uploadAndVerify(KEY, file, Files.size(file), sha256(file)));
         verify(client, times(1)).putObject(any(PutObjectRequest.class), any(RequestBody.class));
     }
 
@@ -88,7 +93,7 @@ class R2BackupStoreTest {
                     return UploadPartResponse.builder().eTag("etag").build();
                 });
         heads(client, size);
-        new R2BackupStore(client, "baba", temp, 5L * 1024 * 1024).uploadAndVerify(KEY, file, size);
+        new R2BackupStore(client, "baba", temp, 5L * 1024 * 1024).uploadAndVerify(KEY, file, size, sha256(file));
         verify(client, times(2)).uploadPart(any(UploadPartRequest.class), any(RequestBody.class));
         verify(client).completeMultipartUpload(any(CompleteMultipartUploadRequest.class));
         verify(client, never()).abortMultipartUpload(any(AbortMultipartUploadRequest.class));
@@ -108,7 +113,7 @@ class R2BackupStoreTest {
         when(client.uploadPart(any(UploadPartRequest.class), any(RequestBody.class)))
                 .thenThrow(new IllegalStateException("upload failed"));
         assertThrows(IllegalStateException.class, () ->
-                new R2BackupStore(client, "baba", temp, 5L * 1024 * 1024).uploadAndVerify(KEY, file, Files.size(file)));
+                new R2BackupStore(client, "baba", temp, 5L * 1024 * 1024).uploadAndVerify(KEY, file, Files.size(file), sha256(file)));
         verify(client).abortMultipartUpload(any(AbortMultipartUploadRequest.class));
         verify(client, never()).completeMultipartUpload(any(CompleteMultipartUploadRequest.class));
         verify(client, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));

@@ -11,5 +11,5 @@ final class BackupSchedule {
     private final BackupService service;
     BackupSchedule(BackupService service) { this.service = service; }
     @Scheduled(cron = "${app.backup.cron:0 0 23 * * *}", zone = "${app.backup.zone:Africa/Cairo}")
-    void daily() { service.run(); }
+    void daily() { service.start(); }
 }
