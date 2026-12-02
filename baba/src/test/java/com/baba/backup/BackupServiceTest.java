@@ -24,10 +24,13 @@ class BackupServiceTest {
                 "access", "secret", "baba", "auto", retention, Duration.ofSeconds(5));
     }
 
-    private static void dump(Path output) throws IOException {
+    private static BackupResult dump(Path output) throws Exception {
         try (GZIPOutputStream gzip = new GZIPOutputStream(Files.newOutputStream(output))) {
             gzip.write("CREATE TABLE sample (id INT);\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
+        String sha256 = java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(output)));
+        return new BackupResult(output, Files.size(output), sha256, Duration.ZERO);
     }
 
     private static String name(int day) {
@@ -39,10 +42,11 @@ class BackupServiceTest {
         final List<String> deleted = new ArrayList<>();
         boolean failUpload;
         boolean failList;
-        @Override public void uploadAndVerify(String key, Path file, long size) {
+        @Override public void uploadAndVerify(String key, Path file, long size, String sha256) {
             if (failUpload) throw new IllegalStateException("R2 unavailable");
             assertTrue(size > 0);
             assertTrue(Files.isRegularFile(file));
+            assertTrue(sha256.matches("[0-9a-f]{64}"));
             keys.add(key);
         }
         @Override public List<String> listKeys() {
@@ -129,7 +133,7 @@ class BackupServiceTest {
         BackupService service = new BackupService(settings, path -> {
             entered.countDown();
             assertTrue(release.await(5, TimeUnit.SECONDS));
-            dump(path);
+            return dump(path);
         }, new FakeStore(), () -> () -> {});
         Thread first = Thread.ofVirtual().start(service::run);
         assertTrue(entered.await(5, TimeUnit.SECONDS));

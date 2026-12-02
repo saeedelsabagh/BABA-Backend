@@ -5,14 +5,18 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 @Component
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "app.backup.enabled", havingValue = "true")
 public final class BackupCatalog {
     public record Entry(String name, long sizeBytes, String sha256, boolean localAvailable) {}
+    private static final Logger log = LoggerFactory.getLogger(BackupCatalog.class);
     private final BackupSettings settings;
     private final BackupStore store;
 
@@ -27,22 +31,32 @@ public final class BackupCatalog {
                 .map(key -> key.substring(BackupService.PREFIX.length()))
                 .filter(BackupService::isBackupName)
                 .sorted(Comparator.reverseOrder())
-                .map(this::find)
+                .map(this::findOrNull)
+                .filter(Objects::nonNull)
                 .toList();
     }
 
     Entry find(String name) {
         if (!BackupService.isBackupName(name)) throw new IllegalArgumentException("Invalid backup name");
         String key = BackupService.PREFIX + name;
-        // The verified marker is the authority; local files alone may be partial uploads.
+
         BackupStore.VerifiedObject verified = store.describe(key);
         Path local = settings.directory().resolve(name);
         boolean exists = false;
         try {
             exists = Files.isRegularFile(local, LinkOption.NOFOLLOW_LINKS)
                     && Files.size(local) == verified.sizeBytes();
-        } catch (java.io.IOException ignored) { /* Cloud copy remains available. */ }
+        } catch (java.io.IOException ignored) {  }
         return new Entry(name, verified.sizeBytes(), verified.sha256(), exists);
+    }
+
+    private Entry findOrNull(String name) {
+        try {
+            return find(name);
+        } catch (RuntimeException error) {
+            log.warn("Skipping unavailable backup {}: {}", name, error.getClass().getSimpleName());
+            return null;
+        }
     }
 
     java.io.InputStream open(String name) { return store.open(BackupService.PREFIX + name); }

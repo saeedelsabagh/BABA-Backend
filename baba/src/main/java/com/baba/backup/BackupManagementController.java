@@ -32,7 +32,7 @@ import org.springframework.web.server.ResponseStatusException;
 @PreAuthorize("hasRole('ADMIN')")
 @ConditionalOnProperty(name = "app.backup.management-enabled", havingValue = "true")
 @ConditionalOnProperty(name = "app.backup.enabled", havingValue = "true")
-final class BackupManagementController {
+class BackupManagementController {
     record Preference(boolean autoDownload) {}
     record Completion(String token, long sizeBytes, String sha256) {}
     private final BackupDeviceService devices;
@@ -108,8 +108,9 @@ final class BackupManagementController {
             HttpServletRequest request, @PathVariable String name,
             @RequestHeader(value = "X-BABA-Backup-Claim", required = false) String token) {
         if (!BackupService.isBackupName(name)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        devices.requireClaim(devices.require(auth, request), name, token);
-        devices.release(devices.require(auth, request), name, token);
+        var device = devices.require(auth, request);
+        devices.requireClaim(device, name, token);
+        devices.release(device, name, token);
         return ResponseEntity.noContent().build();
     }
 }

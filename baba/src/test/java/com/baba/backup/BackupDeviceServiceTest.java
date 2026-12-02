@@ -47,7 +47,7 @@ class BackupDeviceServiceTest {
         var settings = new BackupSettings(temp, exe, "jdbc:mysql://localhost/test", "user", "password",
                 "https://r2.example.test", "access", "secret", "baba", "auto", 7, Duration.ofMinutes(1));
         BackupStore store = new BackupStore() {
-            public void uploadAndVerify(String key, Path file, long size) {}
+            public void uploadAndVerify(String key, Path file, long size, String sha256) {}
             public List<String> listKeys() { return List.of(BackupService.PREFIX + NAME); }
             public void delete(String key) {}
             public VerifiedObject describe(String key) { return new VerifiedObject(4, "0".repeat(64)); }

@@ -9,7 +9,7 @@ services:
       PORT: "8081"
       DDL_AUTO: validate
       SESSION_COOKIE_SECURE: "true"
-      BABA_BACKUP_SCHEDULE_ENABLED: "false"
+      BABA_BACKUP_SCHEDULE_ENABLED: ${BABA_BACKUP_SCHEDULE_ENABLED:-false}
       BABA_BACKUP_MANAGEMENT_ENABLED: "false"
       TRANSACTION_UPLOAD_DIR: /app/uploads/transactions
       BABA_BACKUP_DIR: /app/backups

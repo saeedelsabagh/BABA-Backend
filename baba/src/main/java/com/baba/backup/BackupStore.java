@@ -13,11 +13,15 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.ContentStreamProvider;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -37,15 +41,17 @@ import software.amazon.awssdk.services.s3.model.UploadPartRequest;
 
 interface BackupStore {
     record VerifiedObject(long sizeBytes, String sha256) {}
-    void uploadAndVerify(String key, Path file, long size);
+    void uploadAndVerify(String key, Path file, long size, String sha256);
     List<String> listKeys();
     void delete(String key);
+    default int deleteOrphans(Duration minAge) { return 0; }
     default VerifiedObject describe(String key) { throw new UnsupportedOperationException(); }
     default InputStream open(String key) { throw new UnsupportedOperationException(); }
 }
 
 final class R2BackupStore implements BackupStore {
     static final String VERIFIED_PREFIX = "backups/verified/";
+    private static final Logger log = LoggerFactory.getLogger(R2BackupStore.class);
     private static final long MIB = 1024L * 1024;
     private static final long MAX_OBJECT_SIZE = 5L * 1024 * 1024 * 1024 * 1024;
     private final S3Client s3;
@@ -66,14 +72,15 @@ final class R2BackupStore implements BackupStore {
         this.minimumPartSize = minimumPartSize;
     }
 
-    @Override public void uploadAndVerify(String key, Path file, long size) {
+    @Override public void uploadAndVerify(String key, Path file, long size, String sha256) {
         if (size <= 0 || size > MAX_OBJECT_SIZE) throw new IllegalArgumentException("Unsupported backup size");
+        if (sha256 == null || !sha256.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid backup checksum");
         if (size > minimumPartSize) multipartUpload(key, file, size);
         else s3.putObject(PutObjectRequest.builder().bucket(bucket).key(key)
                 .contentType("application/gzip").build(), RequestBody.fromFile(file));
         verifyObject(key, size);
-        // This marker is the commit record. Unmarked objects are never counted by retention.
-        markVerified(key, size, checksum(file));
+
+        markVerified(key, size, sha256);
     }
 
     private void multipartUpload(String key, Path file, long size) {
@@ -100,7 +107,7 @@ final class R2BackupStore implements BackupStore {
             if (!completed) {
                 try { s3.abortMultipartUpload(AbortMultipartUploadRequest.builder()
                         .bucket(bucket).key(key).uploadId(uploadId).build()); }
-                catch (Exception ignored) { /* preserve the original upload failure */ }
+                catch (Exception ignored) {  }
             }
         }
     }
@@ -178,11 +185,11 @@ final class R2BackupStore implements BackupStore {
                 verified.add(key);
             } catch (S3Exception error) {
                 if (error.statusCode() != 404) throw error;
-            } catch (NumberFormatException error) {
-                throw new IllegalStateException("Invalid backup verification marker");
+            } catch (RuntimeException error) {
+                log.warn("Skipping invalid backup marker {}: {}", name, error.getClass().getSimpleName());
             }
         }
-        // Migrate backups made before markers existed only when their completed local copy matches.
+
         if (localDirectory != null) {
             for (S3Object object : list(BackupService.PREFIX)) {
                 String key = object.key();
@@ -200,6 +207,27 @@ final class R2BackupStore implements BackupStore {
             }
         }
         return verified;
+    }
+
+    @Override public int deleteOrphans(Duration minAge) {
+        Set<String> marked = new HashSet<>();
+        for (S3Object marker : list(VERIFIED_PREFIX)) {
+            String markerKey = marker.key();
+            if (markerKey.startsWith(VERIFIED_PREFIX) && markerKey.endsWith(".ok")) {
+                marked.add(BackupService.PREFIX + markerKey.substring(VERIFIED_PREFIX.length(), markerKey.length() - 3));
+            }
+        }
+        Instant cutoff = Instant.now().minus(minAge);
+        int deleted = 0;
+        for (S3Object object : list(BackupService.PREFIX)) {
+            String key = object.key();
+            if (!key.startsWith(BackupService.PREFIX)) continue;
+            if (!BackupService.isBackupName(key.substring(BackupService.PREFIX.length())) || marked.contains(key)) continue;
+            if (object.lastModified() == null || object.lastModified().isAfter(cutoff)) continue;
+            s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
+            deleted++;
+        }
+        return deleted;
     }
 
     private List<S3Object> list(String prefix) {

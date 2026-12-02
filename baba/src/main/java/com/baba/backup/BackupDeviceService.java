@@ -11,9 +11,6 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.time.Instant;
-import java.time.Duration;
-import java.sql.Timestamp;
 import java.util.stream.Collectors;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DuplicateKeyException;
@@ -113,9 +110,8 @@ public final class BackupDeviceService {
         } catch (DuplicateKeyException duplicate) {
             int renewed = jdbc.update("UPDATE backup_downloads SET claim_token=?,claimed_at=CURRENT_TIMESTAMP(6),download_started_at=NULL,served_at=NULL,size_bytes=?,sha256=? "
                             + "WHERE device_id=? AND backup_name=? AND status='IN_PROGRESS' "
-                            + "AND claimed_at < ?",
-                    token, entry.sizeBytes(), digest, device.id(), name,
-                    Timestamp.from(Instant.now().minus(Duration.ofHours(24))));
+                            + "AND claimed_at < DATE_SUB(CURRENT_TIMESTAMP(6), INTERVAL 24 HOUR)",
+                    token, entry.sizeBytes(), digest, device.id(), name);
             if (renewed == 1) return new Claim(token, entry.sizeBytes(), digest);
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Already downloaded or in progress");
         }
