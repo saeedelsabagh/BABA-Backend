@@ -109,8 +109,14 @@ class BackupManagementController {
             @RequestHeader(value = "X-BABA-Backup-Claim", required = false) String token) {
         if (!BackupService.isBackupName(name)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var device = devices.require(auth, request);
-        devices.requireClaim(device, name, token);
         devices.release(device, name, token);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/{name:.+}/claim") BackupDeviceService.ClaimState claimState(Authentication auth,
+            HttpServletRequest request, @PathVariable String name,
+            @RequestHeader(value = "X-BABA-Backup-Claim", required = false) String token) {
+        if (!BackupService.isBackupName(name)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return devices.claimState(devices.require(auth, request), name, token);
     }
 }

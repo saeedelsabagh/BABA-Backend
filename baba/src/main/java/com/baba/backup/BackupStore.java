@@ -13,13 +13,12 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -41,10 +40,13 @@ import software.amazon.awssdk.services.s3.model.UploadPartRequest;
 
 interface BackupStore {
     record VerifiedObject(long sizeBytes, String sha256) {}
+    record OrphanInspection(long sizeBytes, String sha256) {}
     void uploadAndVerify(String key, Path file, long size, String sha256);
     List<String> listKeys();
     void delete(String key);
-    default int deleteOrphans(Duration minAge) { return 0; }
+    default boolean recover(String key, Path file, long size, String sha256) { return false; }
+    default List<String> unverifiedKeys() { return List.of(); }
+    default OrphanInspection inspectOrphan(String key) { throw new UnsupportedOperationException(); }
     default VerifiedObject describe(String key) { throw new UnsupportedOperationException(); }
     default InputStream open(String key) { throw new UnsupportedOperationException(); }
 }
@@ -58,6 +60,7 @@ final class R2BackupStore implements BackupStore {
     private final String bucket;
     private final Path localDirectory;
     private final long minimumPartSize;
+    private final Map<String, String> verifiedEtags = new ConcurrentHashMap<>();
 
     R2BackupStore(S3Client s3, String bucket, Path localDirectory) {
         this(s3, bucket, localDirectory, 64 * MIB);
@@ -78,7 +81,7 @@ final class R2BackupStore implements BackupStore {
         if (size > minimumPartSize) multipartUpload(key, file, size);
         else s3.putObject(PutObjectRequest.builder().bucket(bucket).key(key)
                 .contentType("application/gzip").build(), RequestBody.fromFile(file));
-        verifyObject(key, size);
+        verifyContent(key, size, sha256);
 
         markVerified(key, size, sha256);
     }
@@ -145,6 +148,85 @@ final class R2BackupStore implements BackupStore {
         if (remote != size) throw new IllegalStateException("Uploaded backup size verification failed");
     }
 
+    private void verifyContent(String key, long size, String sha256) {
+        verifyObject(key, size);
+        try (InputStream remote = s3.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build())) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[1024 * 1024];
+            long read = 0;
+            for (int n; (n = remote.read(buffer)) != -1;) { digest.update(buffer, 0, n); read += n; }
+            if (read != size || !HexFormat.of().formatHex(digest.digest()).equals(sha256))
+                throw new IllegalStateException("Cloud backup checksum verification failed");
+        } catch (IOException | NoSuchAlgorithmException error) {
+            throw new IllegalStateException("Cloud backup checksum verification failed", error);
+        }
+    }
+
+    private void verifyMarkedObject(String key, long size, String sha256) {
+        var head = s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build());
+        if (head.contentLength() != size) throw new IllegalStateException("Cloud backup size verification failed");
+        String etag = head.eTag();
+        String fingerprint = etag == null ? null : etag + ":" + size + ":" + sha256;
+        if (fingerprint == null || !fingerprint.equals(verifiedEtags.get(key))) {
+            verifyContent(key, size, sha256);
+            if (fingerprint != null) verifiedEtags.put(key, fingerprint);
+        }
+    }
+
+    @Override public boolean recover(String key, Path file, long size, String sha256) {
+        try { verifyContent(key, size, sha256); }
+        catch (S3Exception error) {
+            if (error.statusCode() == 404) return false;
+            throw error;
+        }
+        markVerified(key, size, sha256);
+        return true;
+    }
+
+    @Override public List<String> unverifiedKeys() {
+        Set<String> verified = new HashSet<>(listKeys());
+        return list(BackupService.PREFIX).stream().map(S3Object::key)
+                .filter(key -> key.startsWith(BackupService.PREFIX))
+                .filter(key -> BackupService.isBackupName(key.substring(BackupService.PREFIX.length())))
+                .filter(key -> !verified.contains(key)).toList();
+    }
+
+    @Override public OrphanInspection inspectOrphan(String key) {
+        if (!key.startsWith(BackupService.PREFIX)
+                || !BackupService.isBackupName(key.substring(BackupService.PREFIX.length())))
+            throw new IllegalArgumentException("Invalid backup key");
+        long expected = s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build()).contentLength();
+        if (expected <= 0) throw new IllegalStateException("Empty orphan backup");
+        try (InputStream remote = s3.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build())) {
+            var digest = MessageDigest.getInstance("SHA-256");
+            class CountingInput extends FilterInputStream {
+                long count;
+                CountingInput(InputStream input) { super(input); }
+                @Override public int read() throws IOException {
+                    int value = super.read();
+                    if (value >= 0) count++;
+                    return value;
+                }
+                @Override public int read(byte[] bytes, int offset, int length) throws IOException {
+                    int n = super.read(bytes, offset, length);
+                    if (n > 0) count += n;
+                    return n;
+                }
+            }
+            var counted = new CountingInput(remote);
+            try (var gzip = new java.util.zip.GZIPInputStream(new java.security.DigestInputStream(counted, digest))) {
+                byte[] buffer = new byte[1024 * 1024];
+                long sqlBytes = 0;
+                for (int n; (n = gzip.read(buffer)) != -1;) sqlBytes += n;
+                if (sqlBytes <= 0 || counted.count != expected)
+                    throw new IllegalStateException("Orphan backup is incomplete");
+            }
+            return new OrphanInspection(expected, HexFormat.of().formatHex(digest.digest()));
+        } catch (IOException | NoSuchAlgorithmException error) {
+            throw new IllegalStateException("Orphan backup inspection failed", error);
+        }
+    }
+
     private static String checksum(Path file) {
         try (InputStream input = Files.newInputStream(file)) {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -160,7 +242,8 @@ final class R2BackupStore implements BackupStore {
                 .metadata(Map.of("size", Long.toString(size), "sha256", sha256)).build(), RequestBody.fromString("verified"));
         Map<String, String> metadata = s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(marker)
                 .build()).metadata();
-        if (!Long.toString(size).equals(metadata.get("size"))) throw new IllegalStateException("Backup verification marker failed");
+        if (!Long.toString(size).equals(metadata.get("size")) || !sha256.equals(metadata.get("sha256")))
+            throw new IllegalStateException("Backup verification marker failed");
     }
 
     private static String markerKey(String key) {
@@ -176,12 +259,15 @@ final class R2BackupStore implements BackupStore {
             String name = marker.substring(VERIFIED_PREFIX.length(), marker.length() - 3);
             if (!BackupService.isBackupName(name)) continue;
             String key = BackupService.PREFIX + name;
-            marked.add(key);
             try {
-                String value = s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(marker)
-                        .build()).metadata().get("size");
+                Map<String, String> metadata = s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(marker)
+                        .build()).metadata();
+                String value = metadata.get("size");
                 long expected = Long.parseLong(value);
-                verifyObject(key, expected);
+                if (expected <= 0 || !String.valueOf(metadata.get("sha256")).matches("[0-9a-f]{64}"))
+                    throw new IllegalStateException("Invalid backup marker");
+                verifyMarkedObject(key, expected, metadata.get("sha256"));
+                marked.add(key);
                 verified.add(key);
             } catch (S3Exception error) {
                 if (error.statusCode() != 404) throw error;
@@ -198,9 +284,11 @@ final class R2BackupStore implements BackupStore {
                 if (!BackupService.isBackupName(name)) continue;
                 Path local = localDirectory.resolve(name);
                 try {
-                    if (Files.isRegularFile(local, LinkOption.NOFOLLOW_LINKS) && Files.size(local) == object.size()) {
-                        verifyObject(key, object.size());
-                        markVerified(key, object.size(), checksum(local));
+                    if (Files.isRegularFile(local, LinkOption.NOFOLLOW_LINKS) && Files.size(local) == object.size()
+                            && validGzip(local)) {
+                        String digest = checksum(local);
+                        verifyContent(key, object.size(), digest);
+                        markVerified(key, object.size(), digest);
                         verified.add(key);
                     }
                 } catch (IOException error) { throw new UncheckedIOException(error); }
@@ -209,25 +297,13 @@ final class R2BackupStore implements BackupStore {
         return verified;
     }
 
-    @Override public int deleteOrphans(Duration minAge) {
-        Set<String> marked = new HashSet<>();
-        for (S3Object marker : list(VERIFIED_PREFIX)) {
-            String markerKey = marker.key();
-            if (markerKey.startsWith(VERIFIED_PREFIX) && markerKey.endsWith(".ok")) {
-                marked.add(BackupService.PREFIX + markerKey.substring(VERIFIED_PREFIX.length(), markerKey.length() - 3));
-            }
-        }
-        Instant cutoff = Instant.now().minus(minAge);
-        int deleted = 0;
-        for (S3Object object : list(BackupService.PREFIX)) {
-            String key = object.key();
-            if (!key.startsWith(BackupService.PREFIX)) continue;
-            if (!BackupService.isBackupName(key.substring(BackupService.PREFIX.length())) || marked.contains(key)) continue;
-            if (object.lastModified() == null || object.lastModified().isAfter(cutoff)) continue;
-            s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
-            deleted++;
-        }
-        return deleted;
+    private static boolean validGzip(Path file) throws IOException {
+        try (var gzip = new java.util.zip.GZIPInputStream(Files.newInputStream(file))) {
+            byte[] buffer = new byte[1024 * 1024];
+            long bytes = 0;
+            for (int n; (n = gzip.read(buffer)) != -1;) bytes += n;
+            return bytes > 0;
+        } catch (IOException error) { return false; }
     }
 
     private List<S3Object> list(String prefix) {
@@ -245,6 +321,7 @@ final class R2BackupStore implements BackupStore {
     @Override public void delete(String key) {
         s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
         s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(markerKey(key)).build());
+        verifiedEtags.remove(key);
     }
 
     @Override public VerifiedObject describe(String key) {

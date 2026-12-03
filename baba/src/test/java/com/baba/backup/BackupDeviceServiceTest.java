@@ -62,6 +62,7 @@ class BackupDeviceServiceTest {
         assertEquals(1L, jdbc.queryForObject("SELECT original_admin_user_id FROM backup_devices WHERE id=?", Long.class, device.id()));
         assertEquals(1, service.pending(device).size());
         var claim = service.claim(device, NAME);
+        assertEquals(claim.token(), service.claim(device, NAME).token());
         var premature = assertThrows(ResponseStatusException.class, () ->
                 service.complete(device, NAME, claim.token(), claim.sizeBytes(), claim.sha256()));
         assertEquals(HttpStatus.CONFLICT, premature.getStatusCode());
@@ -69,6 +70,10 @@ class BackupDeviceServiceTest {
         assertThrows(ResponseStatusException.class, () -> service.startStream(device, NAME, claim.token()));
         service.served(device, NAME, claim.token());
         service.complete(device, NAME, claim.token(), claim.sizeBytes(), claim.sha256());
+        service.complete(device, NAME, claim.token(), claim.sizeBytes(), claim.sha256());
+        assertThrows(ResponseStatusException.class, () -> service.complete(device, NAME, claim.token(),
+                claim.sizeBytes(), "f".repeat(64)));
+        assertEquals("COMPLETED", service.claimState(device, NAME, claim.token()).status());
         assertTrue(service.pending(device).isEmpty());
         assertThrows(ResponseStatusException.class, () -> service.claim(device, NAME));
         jdbc.update("DELETE FROM app_users WHERE id=1");
@@ -77,5 +82,24 @@ class BackupDeviceServiceTest {
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM backup_downloads WHERE device_id=?", Integer.class, device.id()));
         assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
                 () -> jdbc.update("DELETE FROM backup_devices WHERE id=?", device.id()));
+    }
+
+    @Test void releaseCanBeRetriedWithoutReleasingAnotherClaim() throws Exception {
+        var db = new DriverManagerDataSource("jdbc:h2:mem:backup_release_test;MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
+        var jdbc = new JdbcTemplate(db);
+        jdbc.execute("CREATE TABLE backup_downloads(device_id VARCHAR(36),backup_name VARCHAR(96),claim_token VARCHAR(36),status VARCHAR(16),size_bytes BIGINT,sha256 VARCHAR(64),claimed_at TIMESTAMP,download_started_at TIMESTAMP,served_at TIMESTAMP,completed_at TIMESTAMP,PRIMARY KEY(device_id,backup_name))");
+        var device = new BackupDeviceService.Device("device", false);
+        var service = new BackupDeviceService(jdbc, mock(UserRepository.class), mock(BackupCatalog.class));
+        String oldToken = "00000000-0000-0000-0000-000000000001";
+        String newToken = "00000000-0000-0000-0000-000000000002";
+        jdbc.update("INSERT INTO backup_downloads(device_id,backup_name,claim_token,status,size_bytes,sha256) VALUES(?,?,?,'IN_PROGRESS',1,?)",
+                device.id(), NAME, oldToken, "0".repeat(64));
+        service.release(device, NAME, oldToken);
+        service.release(device, NAME, oldToken);
+        assertEquals("MISSING", service.claimState(device, NAME, oldToken).status());
+        jdbc.update("INSERT INTO backup_downloads(device_id,backup_name,claim_token,status,size_bytes,sha256) VALUES(?,?,?,'IN_PROGRESS',1,?)",
+                device.id(), NAME, newToken, "0".repeat(64));
+        assertThrows(ResponseStatusException.class, () -> service.release(device, NAME, oldToken));
+        assertEquals("IN_PROGRESS", service.claimState(device, NAME, newToken).status());
     }
 }

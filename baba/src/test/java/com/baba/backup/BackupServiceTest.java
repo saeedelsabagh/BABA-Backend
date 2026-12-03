@@ -43,18 +43,27 @@ class BackupServiceTest {
         final List<String> deleted = new ArrayList<>();
         boolean failUpload;
         boolean failList;
+        long newestSize;
+        boolean recoverPending;
         @Override public void uploadAndVerify(String key, Path file, long size, String sha256) {
             if (failUpload) throw new IllegalStateException("R2 unavailable");
             assertTrue(size > 0);
             assertTrue(Files.isRegularFile(file));
             assertTrue(sha256.matches("[0-9a-f]{64}"));
             keys.add(key);
+            newestSize = size;
         }
         @Override public List<String> listKeys() {
             if (failList) throw new IllegalStateException("R2 list unavailable");
             return List.copyOf(keys);
         }
         @Override public void delete(String key) { deleted.add(key); keys.remove(key); }
+        @Override public VerifiedObject describe(String key) { return new VerifiedObject(newestSize, "0".repeat(64)); }
+        @Override public boolean recover(String key, Path file, long size, String sha256) {
+            if (!recoverPending) return false;
+            keys.add(key);
+            return true;
+        }
     }
 
     @Test void successfulBackupCreatesReadableGzipAndRotatesBothStores() throws Exception {
@@ -142,5 +151,77 @@ class BackupServiceTest {
         assertEquals("BUSY", service.run().status());
         release.countDown(); first.join();
         assertEquals("SUCCESS", service.latest().status());
+    }
+
+    @Test void verifiedPendingBackupIsRecoveredBeforeNewBackup() throws Exception {
+        BackupSettings settings = settings(7);
+        Path pending = settings.directory().resolve("pending");
+        Files.createDirectories(pending);
+        Path old = pending.resolve(name(1));
+        dump(old);
+        FakeStore store = new FakeStore();
+        store.recoverPending = true;
+        var result = new BackupService(settings, BackupServiceTest::dump, store, () -> () -> {}).run();
+        assertEquals("SUCCESS", result.status());
+        assertFalse(Files.exists(old));
+        assertTrue(Files.exists(settings.directory().resolve(name(1))));
+        assertTrue(store.keys.contains(BackupService.PREFIX + name(1)));
+    }
+
+    @Test void unresolvedOldPendingBackupIsNeverDeleted() throws Exception {
+        BackupSettings settings = settings(7);
+        Path pending = settings.directory().resolve("pending");
+        Files.createDirectories(pending);
+        Path old = pending.resolve(name(1));
+        dump(old);
+        Files.setLastModifiedTime(old, java.nio.file.attribute.FileTime.from(
+                java.time.Instant.now().minus(java.time.Duration.ofDays(10))));
+        FakeStore store = new FakeStore();
+        assertEquals("SUCCESS", new BackupService(settings, BackupServiceTest::dump, store, () -> () -> {}).run().status());
+        assertTrue(Files.exists(old));
+    }
+
+    @Test void startupRecoversVerifiedPendingBackupWithoutCreatingAnotherDump() throws Exception {
+        BackupSettings settings = settings(7);
+        Path pending = settings.directory().resolve("pending");
+        Files.createDirectories(pending);
+        Path old = pending.resolve(name(1));
+        dump(old);
+        FakeStore store = new FakeStore();
+        store.recoverPending = true;
+        try (BackupService service = new BackupService(settings, path -> {
+            fail("Recovery must not start a new database dump");
+            return null;
+        }, store, () -> () -> {})) {
+            service.recoverOnStartup();
+            Path completed = settings.directory().resolve(name(1));
+            for (int i = 0; i < 100 && !Files.exists(completed); i++) Thread.sleep(20);
+            assertTrue(Files.exists(completed));
+            assertFalse(Files.exists(old));
+        }
+    }
+
+    @Test void manualRetryWithSameKeyReturnsExistingBackup() throws Exception {
+        BackupSettings settings = settings(7);
+        FakeStore store = new FakeStore();
+        var dumps = new java.util.concurrent.atomic.AtomicInteger();
+        try (BackupService service = new BackupService(settings, path -> {
+            dumps.incrementAndGet();
+            return dump(path);
+        }, store, () -> () -> {})) {
+            assertEquals("RUNNING", service.start("admin:fixed-request-key").status());
+            for (int i = 0; i < 100 && (service.latest() == null || !"SUCCESS".equals(service.latest().status())); i++)
+                Thread.sleep(20);
+            assertEquals("SUCCESS", service.latest().status());
+            assertEquals("SUCCESS", service.start("admin:fixed-request-key").status());
+            assertEquals(1, dumps.get());
+        }
+        try (BackupService restarted = new BackupService(settings, path -> {
+            dumps.incrementAndGet();
+            return dump(path);
+        }, store, () -> () -> {})) {
+            assertEquals("SUCCESS", restarted.start("admin:fixed-request-key").status());
+            assertEquals(1, dumps.get());
+        }
     }
 }

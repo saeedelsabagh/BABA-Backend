@@ -7,9 +7,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/admin/backups")
@@ -20,8 +23,11 @@ public class BackupController {
     private final BackupCatalog catalog;
     BackupController(BackupService service, BackupCatalog catalog) { this.service = service; this.catalog = catalog; }
 
-    @PostMapping public ResponseEntity<BackupService.Result> run() {
-        var result = service.start();
+    @PostMapping public ResponseEntity<BackupService.Result> run(Authentication auth,
+            @RequestHeader(value = "Idempotency-Key", required = false) String requestKey) {
+        if (requestKey != null && !requestKey.matches("[A-Za-z0-9._-]{8,128}"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid idempotency key");
+        var result = service.start(requestKey == null ? null : auth.getName() + ":" + requestKey);
         HttpStatus status = switch (result.status()) {
             case "BUSY" -> HttpStatus.CONFLICT;
             case "RUNNING" -> HttpStatus.ACCEPTED;

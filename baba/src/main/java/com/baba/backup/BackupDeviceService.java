@@ -28,6 +28,7 @@ public final class BackupDeviceService {
     record Device(String id, boolean autoDownload) {}
     record Registration(String token, Device device) {}
     public record Claim(String token, long sizeBytes, String sha256) {}
+    public record ClaimState(String status, boolean served) {}
 
     private final JdbcTemplate jdbc;
     private final UserRepository users;
@@ -110,9 +111,14 @@ public final class BackupDeviceService {
         } catch (DuplicateKeyException duplicate) {
             int renewed = jdbc.update("UPDATE backup_downloads SET claim_token=?,claimed_at=CURRENT_TIMESTAMP(6),download_started_at=NULL,served_at=NULL,size_bytes=?,sha256=? "
                             + "WHERE device_id=? AND backup_name=? AND status='IN_PROGRESS' "
-                            + "AND claimed_at < DATE_SUB(CURRENT_TIMESTAMP(6), INTERVAL 24 HOUR)",
-                    token, entry.sizeBytes(), digest, device.id(), name);
+                            + "AND served_at IS NULL AND claimed_at < ?",
+                    token, entry.sizeBytes(), digest, device.id(), name,
+                    java.sql.Timestamp.from(java.time.Instant.now().minus(java.time.Duration.ofHours(24))));
             if (renewed == 1) return new Claim(token, entry.sizeBytes(), digest);
+            var existing = jdbc.query("SELECT claim_token,size_bytes,sha256 FROM backup_downloads "
+                            + "WHERE device_id=? AND backup_name=? AND status='IN_PROGRESS'",
+                    (rs, row) -> new Claim(rs.getString(1), rs.getLong(2), rs.getString(3)), device.id(), name);
+            if (!existing.isEmpty()) return existing.getFirst();
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Already downloaded or in progress");
         }
     }
@@ -146,11 +152,30 @@ public final class BackupDeviceService {
                         + "WHERE device_id=? AND backup_name=? AND claim_token=? AND status='IN_PROGRESS' "
                         + "AND served_at IS NOT NULL AND size_bytes=? AND sha256=?",
                 device.id(), name, token, size, digest);
-        if (changed != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "Download verification incomplete");
+        if (changed != 1) {
+            Integer done = jdbc.queryForObject("SELECT COUNT(*) FROM backup_downloads WHERE device_id=? AND backup_name=? "
+                            + "AND claim_token=? AND status='COMPLETED' AND size_bytes=? AND sha256=?",
+                    Integer.class, device.id(), name, token, size, digest);
+            if (done == null || done != 1)
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Download verification incomplete");
+        }
+    }
+
+    ClaimState claimState(Device device, String name, String token) {
+        if (token == null || !token.matches("[0-9a-f-]{36}")) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        var rows = jdbc.query("SELECT status,served_at FROM backup_downloads WHERE device_id=? AND backup_name=? AND claim_token=?",
+                (rs, row) -> new ClaimState(rs.getString(1), rs.getTimestamp(2) != null), device.id(), name, token);
+        return rows.isEmpty() ? new ClaimState("MISSING", false) : rows.getFirst();
     }
 
     void release(Device device, String name, String token) {
-        jdbc.update("DELETE FROM backup_downloads WHERE device_id=? AND backup_name=? AND claim_token=? AND status='IN_PROGRESS'",
+        if (token == null || !token.matches("[0-9a-f-]{36}")) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        int deleted = jdbc.update("DELETE FROM backup_downloads WHERE device_id=? AND backup_name=? AND claim_token=? AND status='IN_PROGRESS'",
                 device.id(), name, token);
+        if (deleted == 0) {
+            Integer other = jdbc.queryForObject("SELECT COUNT(*) FROM backup_downloads WHERE device_id=? AND backup_name=? AND claim_token<>?",
+                    Integer.class, device.id(), name, token);
+            if (other != null && other > 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Download claim unavailable");
+        }
     }
 }

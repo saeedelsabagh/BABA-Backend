@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -26,8 +27,6 @@ public final class BackupService implements AutoCloseable {
     private static final Pattern NAME = Pattern.compile("baba-\\d{8}T\\d{6}Z-[0-9a-f]{32}\\.sql\\.gz");
     static boolean isBackupName(String name) { return NAME.matcher(name).matches(); }
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
-    private static final Duration PENDING_MAX_AGE = Duration.ofDays(3);
-    private static final Duration ORPHAN_MIN_AGE = Duration.ofDays(2);
     private static final Logger log = LoggerFactory.getLogger(BackupService.class);
     private final BackupSettings settings;
     private final DumpExecutor dumper;
@@ -40,6 +39,7 @@ public final class BackupService implements AutoCloseable {
         return thread;
     });
     private volatile Result latest;
+    private volatile String activeName;
 
     BackupService(BackupSettings settings, DumpExecutor dumper, BackupStore store, BackupLock lock) {
         this.settings = settings; this.dumper = dumper; this.store = store; this.lock = lock;
@@ -50,19 +50,78 @@ public final class BackupService implements AutoCloseable {
 
     public Result latest() { return latest; }
 
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void recoverOnStartup() {
+        if (!running.compareAndSet(false, true)) return;
+        try {
+            executor.execute(() -> {
+                try (AutoCloseable acquired = lock.tryAcquire()) {
+                    if (acquired != null) recoverPending();
+                } catch (Exception error) {
+                    log.warn("Backup recovery unavailable: {}", error.getClass().getSimpleName());
+                } finally { running.set(false); }
+            });
+        } catch (RuntimeException error) { running.set(false); throw error; }
+    }
+
     public Result run() {
         Instant start = Instant.now();
         if (!running.compareAndSet(false, true)) return result("BUSY", start, 0, null, null, "Backup already running");
-        return execute(start);
+        return execute(start, null, null);
     }
 
-    public Result start() {
+    public Result start() { return start(null); }
+
+    public synchronized Result start(String requestKey) {
         Instant start = Instant.now();
-        if (!running.compareAndSet(false, true)) return result("BUSY", start, 0, null, null, "Backup already running");
+        String name = null;
+        Path requestFile = null;
+        boolean reserved = false;
+        boolean recordCreated = false;
         try {
-            executor.execute(() -> execute(start));
+            if (requestKey != null) {
+                Path requests = settings.directory().resolve("requests");
+                Files.createDirectories(requests);
+                MysqlDump.privatePermissions(requests);
+                requestFile = requests.resolve(hashKey(requestKey));
+                if (Files.exists(requestFile)) {
+                    name = Files.readString(requestFile).trim();
+                    if (!isBackupName(name)) throw new IllegalStateException("Invalid backup request record");
+                    if (running.get() && name.equals(activeName))
+                        return new Result("RUNNING", start, null, 0, 0, null, PREFIX + name, null);
+                    Path local = settings.directory().resolve(name);
+                    if (Files.isRegularFile(local, LinkOption.NOFOLLOW_LINKS)) {
+                        long size = Files.size(local);
+                        try {
+                            if (store.describe(PREFIX + name).sizeBytes() == size)
+                                return new Result("SUCCESS", start, start, 0, size, local.toString(), PREFIX + name, null);
+                        } catch (RuntimeException unavailable) { /* Keep the request; do not create a duplicate. */ }
+                    }
+                    return new Result("PARTIAL", start, start, 0, 0, null, PREFIX + name,
+                            "Previous request is incomplete; inspect backup recovery before retrying with a new key");
+                }
+            }
+            if (!running.compareAndSet(false, true)) return result("BUSY", start, 0, null, null, "Backup already running");
+            reserved = true;
+            if (requestFile != null) {
+                name = newName(start);
+                Files.writeString(requestFile, name, StandardOpenOption.CREATE_NEW);
+                recordCreated = true;
+                MysqlDump.privatePermissions(requestFile);
+            }
+        } catch (Exception error) {
+            if (reserved) running.set(false);
+            if (recordCreated) removeRequestRecord(requestFile);
+            throw new IllegalStateException("Could not prepare backup request", error);
+        }
+        activeName = name;
+        String requestedName = name;
+        Path durableRecord = requestFile;
+        try {
+            executor.execute(() -> execute(start, requestedName, durableRecord));
         } catch (RuntimeException error) {
             running.set(false);
+            if (requestFile != null) try { Files.deleteIfExists(requestFile); } catch (IOException ignored) { }
             throw error;
         }
         return new Result("RUNNING", start, null, 0, 0, null, null, null);
@@ -70,13 +129,26 @@ public final class BackupService implements AutoCloseable {
 
     @Override public void close() { executor.shutdownNow(); }
 
-    private Result execute(Instant start) {
+    private static String hashKey(String key) throws Exception {
+        byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return java.util.HexFormat.of().formatHex(digest) + ".request";
+    }
+
+    private static String newName(Instant start) {
+        return "baba-" + TIME.format(start) + "-" + UUID.randomUUID().toString().replace("-", "") + ".sql.gz";
+    }
+
+    private Result execute(Instant start, String requestedName, Path requestRecord) {
         Path pending = null;
         long size = 0;
         String key = null;
         String stage = "lock";
         try (AutoCloseable acquired = lock.tryAcquire()) {
-            if (acquired == null) return result("BUSY", start, 0, null, null, "Backup already running");
+            if (acquired == null) {
+                removeRequestRecord(requestRecord);
+                return result("BUSY", start, 0, null, null, "Backup already running");
+            }
             latest = new Result("RUNNING", start, null, 0, 0, null, null, null);
             log.info("Backup started at {}", start);
             stage = "creation";
@@ -85,8 +157,8 @@ public final class BackupService implements AutoCloseable {
             Path pendingDir = settings.directory().resolve("pending");
             Files.createDirectories(pendingDir);
             MysqlDump.privatePermissions(pendingDir);
-            cleanStalePending(pendingDir);
-            String name = "baba-" + TIME.format(start) + "-" + UUID.randomUUID().toString().replace("-", "") + ".sql.gz";
+            recoverPending();
+            String name = requestedName == null ? newName(start) : requestedName;
             pending = pendingDir.resolve(name);
             BackupResult dumped = dumper.execute(pending);
             size = dumped.sizeBytes();
@@ -95,8 +167,7 @@ public final class BackupService implements AutoCloseable {
             store.uploadAndVerify(key, pending, size, dumped.sha256());
             stage = "local finalization";
             Path completed = settings.directory().resolve(name);
-            try { Files.move(pending, completed, StandardCopyOption.ATOMIC_MOVE); }
-            catch (java.nio.file.AtomicMoveNotSupportedException unsupported) { Files.move(pending, completed); }
+            movePending(pending, completed);
             pending = null;
             stage = "retention";
             String warnings = rotate(completed, key);
@@ -107,6 +178,8 @@ public final class BackupService implements AutoCloseable {
             if (pending != null && status.equals("FAILED")) {
                 try { Files.deleteIfExists(pending); } catch (Exception ignored) { }
             }
+            if (status.equals("FAILED") && (stage.equals("lock") || stage.equals("creation")))
+                removeRequestRecord(requestRecord);
             String safeError = stage + " failed (" + error.getClass().getSimpleName() + ")";
             log.error("Backup failed at stage {} status={} sizeBytes={}", stage, status, size, error);
             Result failed = result(status, start, size, status.equals("PARTIAL") ? pending.toString() : null, null, safeError);
@@ -115,28 +188,71 @@ public final class BackupService implements AutoCloseable {
         } finally { running.set(false); }
     }
 
-    private void cleanStalePending(Path pendingDir) {
-        Instant cutoff = Instant.now().minus(PENDING_MAX_AGE);
-        List<Path> files;
-        try (var stream = Files.list(pendingDir)) {
-            files = stream.toList();
-        } catch (IOException error) {
-            log.warn("Could not scan the pending directory: {}", error.getClass().getSimpleName());
-            return;
-        }
-        for (Path file : files) {
-            String fileName = file.getFileName().toString();
-            try {
-                if (isBackupName(fileName)
-                        && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
-                        && Files.getLastModifiedTime(file).toInstant().isBefore(cutoff)) {
-                    Files.delete(file);
-                    log.warn("Removed stale pending backup {}", fileName);
+    private void removeRequestRecord(Path record) {
+        if (record == null) return;
+        try { Files.deleteIfExists(record); }
+        catch (IOException error) { log.warn("Could not clear unfinished backup request: {}", error.getClass().getSimpleName()); }
+    }
+
+    private static void movePending(Path source, Path target) throws IOException {
+        try { Files.move(source, target, StandardCopyOption.ATOMIC_MOVE); }
+        catch (java.nio.file.AtomicMoveNotSupportedException unsupported) { Files.move(source, target); }
+    }
+
+    private void recoverPending() {
+        Path pendingDir = settings.directory().resolve("pending");
+        try {
+            Files.createDirectories(pendingDir);
+            MysqlDump.privatePermissions(pendingDir);
+            try (var stream = Files.list(pendingDir)) {
+                for (Path file : stream.filter(p -> isBackupName(p.getFileName().toString()))
+                        .filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)).toList()) {
+                    try {
+                        long size = Files.size(file);
+                        if (size <= 0 || !validGzip(file)) continue;
+                        String name = file.getFileName().toString();
+                        String digest = checksum(file);
+                        if (store.recover(PREFIX + name, file, size, digest)) {
+                            movePending(file, settings.directory().resolve(name));
+                            log.info("Recovered verified backup {}", name);
+                        }
+                    } catch (Exception error) {
+                        log.warn("Pending backup recovery failed for {}: {}", file.getFileName(), error.getClass().getSimpleName());
+                    }
                 }
-            } catch (IOException error) {
-                log.warn("Could not remove stale pending backup: {}", error.getClass().getSimpleName());
             }
+            var orphans = store.unverifiedKeys();
+            for (String orphan : orphans) {
+                try {
+                    var inspected = store.inspectOrphan(orphan);
+                    log.warn("Unverified cloud backup passed gzip inspection but needs manual review: {} sizeBytes={} sha256={}",
+                            orphan, inspected.sizeBytes(), inspected.sha256());
+                } catch (Exception error) {
+                    log.warn("Unverified cloud backup failed inspection and needs manual review: {} error={}",
+                            orphan, error.getClass().getSimpleName());
+                }
+            }
+        } catch (Exception error) {
+            log.warn("Backup recovery scan failed: {}", error.getClass().getSimpleName());
         }
+    }
+
+    private static boolean validGzip(Path file) {
+        try (var gzip = new java.util.zip.GZIPInputStream(Files.newInputStream(file))) {
+            byte[] buffer = new byte[1024 * 1024];
+            long bytes = 0;
+            for (int n; (n = gzip.read(buffer)) != -1;) bytes += n;
+            return bytes > 0;
+        } catch (IOException error) { return false; }
+    }
+
+    private static String checksum(Path file) throws Exception {
+        var digest = java.security.MessageDigest.getInstance("SHA-256");
+        try (var input = Files.newInputStream(file)) {
+            byte[] buffer = new byte[1024 * 1024];
+            for (int n; (n = input.read(buffer)) != -1;) digest.update(buffer, 0, n);
+        }
+        return java.util.HexFormat.of().formatHex(digest.digest());
     }
 
     private String rotate(Path newest, String newestKey) {
@@ -177,13 +293,6 @@ public final class BackupService implements AutoCloseable {
                 if (keepCloud.contains(old)) continue;
                 try { store.delete(old); }
                 catch (Exception error) { warnings.append("Cloud retention error; "); log.warn("Cloud backup retention failed: {}", error.getClass().getSimpleName()); }
-            }
-            try {
-                int removed = store.deleteOrphans(ORPHAN_MIN_AGE);
-                if (removed > 0) log.warn("Removed {} unverified cloud backup objects", removed);
-            } catch (Exception error) {
-                warnings.append("Cloud orphan cleanup error; ");
-                log.warn("Cloud orphan cleanup failed: {}", error.getClass().getSimpleName());
             }
         }
         return warnings.length() == 0 ? null : warnings.toString().trim();
