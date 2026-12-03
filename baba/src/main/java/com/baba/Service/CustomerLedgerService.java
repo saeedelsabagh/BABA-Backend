@@ -2,10 +2,13 @@ package com.baba.Service;
 
 import com.baba.enums.InvoiceStatus;
 import com.baba.enums.StockOperationType;
+import com.baba.enums.TransactionType;
 import com.baba.exception.BusinessRuleException;
+import com.baba.repository.CustomerLedgerQueryRepository;
 import com.baba.repository.InvoiceRepository;
 import com.baba.repository.StockReturnWasteRepository;
 import com.baba.repository.TransactionRepository;
+import com.baba.security.CustomerPrivacyAccess;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,13 +26,16 @@ public class CustomerLedgerService {
     private final InvoiceRepository invoices;
     private final TransactionRepository transactions;
     private final StockReturnWasteRepository returns;
+    private final CustomerLedgerQueryRepository ledgerQuery;
 
     public CustomerLedgerService(CustomerService customers, InvoiceRepository invoices,
-                                 TransactionRepository transactions, StockReturnWasteRepository returns) {
+                                 TransactionRepository transactions, StockReturnWasteRepository returns,
+                                 CustomerLedgerQueryRepository ledgerQuery) {
         this.customers = customers;
         this.invoices = invoices;
         this.transactions = transactions;
         this.returns = returns;
+        this.ledgerQuery = ledgerQuery;
     }
 
     public record Entry(String kind, Long id, String reference, LocalDateTime occurredAt,
@@ -44,18 +50,19 @@ public class CustomerLedgerService {
         if (page < 0 || size < 1 || size > 100) {
             throw new BusinessRuleException("رقم الصفحة أو حجمها غير صالح.");
         }
-        List<Entry> ledger = forCustomer(customerId);
-        BigDecimal currentBalance = ledger.isEmpty() ? BigDecimal.ZERO : ledger.getLast().balance();
+        customers.getCustomer(customerId); // Keep the existing access and privacy check.
         String term = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
-        List<Entry> matches = term.isEmpty() ? ledger : ledger.stream().filter(entry ->
-                (entry.reference() != null && entry.reference().toLowerCase(Locale.ROOT).contains(term))
-                || entry.occurredAt().toString().toLowerCase(Locale.ROOT).contains(term)
-                || (entry.notes() != null && entry.notes().toLowerCase(Locale.ROOT).contains(term)))
+        List<String> incoming = TransactionType.incomingTypes().stream().map(Enum::name).toList();
+        boolean canSeePrivate = CustomerPrivacyAccess.isAdmin();
+        var totals = ledgerQuery.totals(customerId, term, incoming, canSeePrivate);
+        long offset = (long) page * size;
+        List<Entry> content = ledgerQuery.page(customerId, term, incoming, canSeePrivate, offset, size).stream()
+                .map(row -> new Entry(row.kind(), row.id(), row.reference(), row.occurredAt(),
+                        row.debit(), row.credit(), row.balance(), row.paymentMethod(),
+                        row.transactionType(), row.notes()))
                 .toList();
-        int end = (int) Math.max(0, (long) matches.size() - (long) page * size);
-        int start = Math.max(0, end - size);
-        return new LedgerPage(matches.subList(start, end), page, size, matches.size(),
-                start > 0, currentBalance);
+        return new LedgerPage(content, page, size, totals.matches(),
+                totals.matches() > offset + size, totals.balance());
     }
 
     @Transactional(readOnly = true)

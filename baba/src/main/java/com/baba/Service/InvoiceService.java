@@ -93,10 +93,7 @@ public class InvoiceService {
 
     @Transactional(readOnly = true)
     public List<InvoiceDTO> getAllInvoices() {
-        return invoiceRepository.findAllByOrderByCreatedAtDesc()
-                .stream()
-                .map(this::convertToDTO)
-                .toList();
+        return convertInvoiceList(invoiceRepository.findAllByOrderByCreatedAtDesc());
     }
 
     @Transactional(readOnly = true)
@@ -118,16 +115,18 @@ public class InvoiceService {
         List<Long> invoiceIds = invoicePage.getContent().stream().map(Invoice::getId).toList();
         Map<Long, List<InvoiceItemDTO>> itemsByInvoice = new java.util.LinkedHashMap<>();
         if (!invoiceIds.isEmpty()) {
+            List<Object[]> rows = invoiceRepository.findPageInvoicesWithActiveItems(invoiceIds);
+            Map<Long, Long> warehouseIds = invoiceItemService.warehouseIds(rows.stream()
+                    .map(row -> (InvoiceItem) row[1]).filter(java.util.Objects::nonNull).toList());
             Map<Long, java.util.Set<Long>> seenItemsByInvoice = new java.util.HashMap<>();
-            for (Object[] row : invoiceRepository.findPageInvoicesWithActiveItemsAndWarehouse(invoiceIds)) {
+            for (Object[] row : rows) {
                 Invoice invoice = (Invoice) row[0];
                 InvoiceItem item = (InvoiceItem) row[1];
                 if (item == null) continue;
                 java.util.Set<Long> seenItemIds = seenItemsByInvoice.computeIfAbsent(invoice.getId(), ignored -> new java.util.HashSet<>());
                 if (!seenItemIds.add(item.getId())) continue;
-                Long warehouseId = row[2] == null ? null : ((Number) row[2]).longValue();
                 itemsByInvoice.computeIfAbsent(invoice.getId(), ignored -> new ArrayList<>())
-                        .add(invoiceItemService.convertToDTO(item, warehouseId));
+                        .add(invoiceItemService.convertToDTO(item, warehouseIds.get(item.getId())));
             }
         }
         Map<Long, BigDecimal> paidByInvoice = invoiceIds.isEmpty() ? Map.of()
@@ -178,11 +177,10 @@ public class InvoiceService {
             throw new ResourceNotFoundException("Customer not found: " + customerId);
         }
 
-        return invoiceRepository.findByCustomerIdOrderByCreatedAtDesc(customerId)
+        return convertInvoiceList(invoiceRepository.findByCustomerIdOrderByCreatedAtDesc(customerId)
                 .stream()
                 .filter(invoice -> invoice.getDirection() == InvoiceDirection.SALE)
-                .map(this::convertToDTO)
-                .toList();
+                .toList());
     }
 
     @Transactional
@@ -848,7 +846,24 @@ public class InvoiceService {
     }
 
     private InvoiceDTO convertToDTO(Invoice invoice, List<InvoiceItem> invoiceItems) {
-        return convertToDTOWithItemDTOs(invoice, invoiceItems.stream().map(invoiceItemService::convertToDTO).toList());
+        Map<Long, Long> warehouseIds = invoiceItemService.warehouseIds(invoiceItems);
+        return convertToDTOWithItemDTOs(invoice, invoiceItems.stream()
+                .map(item -> invoiceItemService.convertToDTO(item, warehouseIds.get(item.getId()))).toList());
+    }
+
+    private List<InvoiceDTO> convertInvoiceList(List<Invoice> invoices) {
+        if (invoices.isEmpty()) return List.of();
+        List<Long> invoiceIds = invoices.stream().map(Invoice::getId).toList();
+        List<InvoiceItem> items = invoiceItemRepository.findByInvoiceIdInAndActiveTrue(invoiceIds)
+                .stream().sorted(Comparator.comparing(InvoiceItem::getId)).toList();
+        Map<Long, Long> warehouseIds = invoiceItemService.warehouseIds(items);
+        Map<Long, List<InvoiceItemDTO>> itemsByInvoice = new java.util.HashMap<>();
+        for (InvoiceItem item : items) {
+            itemsByInvoice.computeIfAbsent(item.getInvoice().getId(), ignored -> new ArrayList<>())
+                    .add(invoiceItemService.convertToDTO(item, warehouseIds.get(item.getId())));
+        }
+        return invoices.stream().map(invoice -> convertToDTOWithItemDTOs(
+                invoice, itemsByInvoice.getOrDefault(invoice.getId(), List.of()))).toList();
     }
 
     private InvoiceDTO convertToDTOWithItemDTOs(Invoice invoice, List<InvoiceItemDTO> itemDTOs) {
@@ -1055,6 +1070,11 @@ public class InvoiceService {
     private void lockAndValidateStock(List<StockRequest> stockRequests, InvoiceDirection direction) {
         for (StockRequest request : stockRequests) {
             StockKey key = request.key();
+            Warehouse lockedWarehouse = direction == InvoiceDirection.PURCHASE
+                    ? warehouseRepository.findByIdForUpdate(key.warehouseId())
+                        .orElseThrow(() -> new ResourceNotFoundException(
+                                "Warehouse not found: " + key.warehouseId()))
+                    : null;
 
             WarehouseStock stock = warehouseStockRepository
                     .findByWarehouseIdAndProductIdForUpdate(
@@ -1066,7 +1086,7 @@ public class InvoiceService {
                             throw new InsufficientStockException(key.productId(), key.warehouseId(), request.quantity(), 0);
                         }
                         WarehouseStock newStock = new WarehouseStock();
-                        newStock.setWarehouse(warehouseRepository.getReferenceById(key.warehouseId()));
+                        newStock.setWarehouse(lockedWarehouse);
                         newStock.setProduct(productRepository.getReferenceById(key.productId()));
                         newStock.setQuantity(0);
                         return warehouseStockRepository.save(newStock);

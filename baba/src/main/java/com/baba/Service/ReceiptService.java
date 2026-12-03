@@ -1,6 +1,7 @@
 package com.baba.Service;
 
 import com.baba.dto.ReceiptDTO;
+import com.baba.dto.PagedResponse;
 import com.baba.entity.Customer;
 import com.baba.entity.Invoice;
 import com.baba.entity.Receipt;
@@ -11,6 +12,8 @@ import com.baba.repository.CustomerRepository;
 import com.baba.repository.InvoiceRepository;
 import com.baba.repository.ReceiptRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -42,6 +45,12 @@ public class ReceiptService {
     }
 
     @Transactional(readOnly = true)
+    public PagedResponse<ReceiptDTO> getReceiptPage(int page, int size) {
+        return PagedResponse.from(receiptRepository.findAll(receiptPageRequest(page, size))
+                .map(this::convertToDTO));
+    }
+
+    @Transactional(readOnly = true)
     public List<ReceiptDTO> getCustomerReceipts(Long customerId) {
         if (customerId == null) {
             throw new BusinessRuleException("Customer ID is required");
@@ -52,6 +61,23 @@ public class ReceiptService {
         return receiptRepository.findByCustomerId(customerId).stream()
                 .map(this::convertToDTO)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<ReceiptDTO> getCustomerReceiptPage(Long customerId, int page, int size) {
+        if (customerId == null) {
+            throw new BusinessRuleException("Customer ID is required");
+        }
+        if (!customerRepository.existsById(customerId)) {
+            throw new ResourceNotFoundException("Customer not found: " + customerId);
+        }
+        return PagedResponse.from(receiptRepository.findByCustomerId(customerId, receiptPageRequest(page, size))
+                .map(this::convertToDTO));
+    }
+
+    private PageRequest receiptPageRequest(int page, int size) {
+        return PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100)),
+                Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
     }
 
     public ReceiptDTO create(ReceiptDTO dto) {

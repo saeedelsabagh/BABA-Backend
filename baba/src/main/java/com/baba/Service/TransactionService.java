@@ -14,6 +14,8 @@ import com.baba.repository.CustomerRepository;
 import com.baba.repository.InvoiceRepository;
 import com.baba.repository.TransactionRepository;
 import com.baba.repository.InvoicePaymentSummaryProjection;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.data.domain.Page;
@@ -36,6 +38,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Arrays;
+import java.util.Objects;
 
 @Service
 public class TransactionService {
@@ -45,17 +49,20 @@ public class TransactionService {
     private final TransactionRepository transactionRepository;
     private final CustomerRepository customerRepository;
     private final InvoiceRepository invoiceRepository;
+    private final EntityManager entityManager;
     private final Path receiptDirectory;
 
     public TransactionService(
             TransactionRepository transactionRepository,
             CustomerRepository customerRepository,
             InvoiceRepository invoiceRepository,
+            EntityManager entityManager,
             @Value("${app.uploads.transactions-dir:uploads/transactions}") String receiptDirectory
     ) {
         this.transactionRepository = transactionRepository;
         this.customerRepository = customerRepository;
         this.invoiceRepository = invoiceRepository;
+        this.entityManager = entityManager;
         this.receiptDirectory = Paths.get(receiptDirectory).toAbsolutePath().normalize();
     }
 
@@ -115,18 +122,40 @@ public class TransactionService {
     }
 
     @Transactional(readOnly = true)
-    public List<TransactionDTO> getCustomerTransactions(Long customerId) {
+    public PagedResponse<TransactionDTO> getCustomerTransactionPage(Long customerId,
+                                                                     LocalDate fromDate, LocalDate toDate,
+                                                                     int page, int size) {
+        requireCustomer(customerId);
+        LocalDateTime from = fromDate == null ? null : fromDate.atStartOfDay();
+        LocalDateTime toExclusive = toDate == null ? null : toDate.plusDays(1).atStartOfDay();
+        Page<TransactionDTO> result = transactionRepository.findCustomerPage(customerId, from, toExclusive,
+                PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100)),
+                        Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id"))))
+                .map(this::convertToDTO);
+        return PagedResponse.from(result);
+    }
+
+    public record CustomerTransactionSummary(long count, BigDecimal received, BigDecimal spent) {}
+
+    @Transactional(readOnly = true)
+    public CustomerTransactionSummary getCustomerTransactionSummary(Long customerId,
+                                                                     LocalDate fromDate, LocalDate toDate) {
+        requireCustomer(customerId);
+        LocalDateTime from = fromDate == null ? null : fromDate.atStartOfDay();
+        LocalDateTime toExclusive = toDate == null ? null : toDate.plusDays(1).atStartOfDay();
+        Object[] row = transactionRepository.summarizeCustomerTransactions(customerId, from, toExclusive,
+                TransactionType.incomingTypes(), TransactionType.outgoingTypes()).getFirst();
+        return new CustomerTransactionSummary(((Number) row[0]).longValue(),
+                (BigDecimal) row[1], (BigDecimal) row[2]);
+    }
+
+    private void requireCustomer(Long customerId) {
         if (customerId == null) {
             throw new BusinessRuleException("Customer ID is required");
         }
         if (!customerRepository.existsById(customerId)) {
             throw new ResourceNotFoundException("Customer not found with id: " + customerId);
         }
-
-        return transactionRepository.findByCustomerIdOrderByCreatedAtDesc(customerId)
-                .stream()
-                .map(this::convertToDTO)
-                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -246,12 +275,16 @@ public class TransactionService {
         }
 
         List<String> receiptFiles = new java.util.ArrayList<>();
-        for (Transaction transaction : relatedTransactions.values()) {
+        List<Transaction> lockedTransactions = lockTransactions(relatedTransactions.keySet());
+        Map<Long, Customer> lockedCustomers = lockCustomers(lockedTransactions.stream()
+                .map(Transaction::getCustomer).filter(Objects::nonNull).map(Customer::getId)
+                .filter(id -> !customerId.equals(id)).toArray(Long[]::new));
+        for (Transaction transaction : lockedTransactions) {
             // This customer's balance disappears with the customer. Preserve any other
             // customer's balance effect if a payment was linked to one of these invoices.
             if (transaction.getCustomer() != null
                     && !customerId.equals(transaction.getCustomer().getId())) {
-                reverseCustomerBalance(transaction);
+                reverseCustomerBalance(transaction, lockedCustomers.get(transaction.getCustomer().getId()));
             }
             if (transaction.getReceiptFileName() != null) {
                 receiptFiles.add(transaction.getReceiptFileName());
@@ -271,10 +304,15 @@ public class TransactionService {
 
     @Transactional
     public void deleteTransactionsForInvoice(Long invoiceId) {
-        List<Transaction> transactions = transactionRepository.findByInvoiceId(invoiceId);
+        List<Transaction> transactions = lockTransactions(transactionRepository.findByInvoiceId(invoiceId)
+                .stream().map(Transaction::getId).toList());
+        Map<Long, Customer> lockedCustomers = lockCustomers(transactions.stream()
+                .map(Transaction::getCustomer).filter(Objects::nonNull).map(Customer::getId)
+                .toArray(Long[]::new));
         List<String> receiptFiles = new java.util.ArrayList<>();
         for (Transaction transaction : transactions) {
-            reverseCustomerBalance(transaction);
+            reverseCustomerBalance(transaction, lockedCustomers.get(
+                    transaction.getCustomer() == null ? null : transaction.getCustomer().getId()));
             if (transaction.getReceiptFileName() != null) {
                 receiptFiles.add(transaction.getReceiptFileName());
             }
@@ -302,10 +340,7 @@ public class TransactionService {
         }
 
         if (request.getCustomerId() != null) {
-            Customer customer = customerRepository.findById(request.getCustomerId())
-                    .orElseThrow(() -> new ResourceNotFoundException(
-                            "Customer not found with id: " + request.getCustomerId()
-                    ));
+            Customer customer = lockCustomers(request.getCustomerId()).get(request.getCustomerId());
             transaction.setCustomer(customer);
         }
 
@@ -355,12 +390,9 @@ public class TransactionService {
             throw new BusinessRuleException("Enter the name of the electronic wallet");
         }
 
-        Customer newCustomer = request.getCustomerId() == null
-                ? null
-                : customerRepository.findById(request.getCustomerId())
-                    .orElseThrow(() -> new ResourceNotFoundException(
-                            "Customer not found with id: " + request.getCustomerId()
-                    ));
+        Long oldCustomerId = existing.getCustomer() == null ? null : existing.getCustomer().getId();
+        Map<Long, Customer> lockedCustomers = lockCustomers(oldCustomerId, request.getCustomerId());
+        Customer newCustomer = lockedCustomers.get(request.getCustomerId());
         Invoice newInvoice = request.getInvoiceId() == null
                 ? null
                 : invoiceRepository.findById(request.getInvoiceId())
@@ -376,7 +408,7 @@ public class TransactionService {
             validateReceipt(receipt);
         }
 
-        reverseCustomerBalance(existing);
+        reverseCustomerBalance(existing, lockedCustomers.get(oldCustomerId));
         if (receipt != null && !receipt.isEmpty()) {
             newReceiptFileName = storeReceipt(receipt);
         }
@@ -409,7 +441,8 @@ public class TransactionService {
     }
 
     private void deleteTransaction(Transaction transaction) {
-        reverseCustomerBalance(transaction);
+        Long customerId = transaction.getCustomer() == null ? null : transaction.getCustomer().getId();
+        reverseCustomerBalance(transaction, lockCustomers(customerId).get(customerId));
         String receiptFileName = transaction.getReceiptFileName();
         transactionRepository.delete(transaction);
         transactionRepository.flush();
@@ -451,7 +484,7 @@ public class TransactionService {
         transaction.setCustomerBalanceImpact(updatedBalance.subtract(previousBalance));
     }
 
-    private void reverseCustomerBalance(Transaction transaction) {
+    private void reverseCustomerBalance(Transaction transaction, Customer customer) {
         if (transaction.getCustomer() == null) return;
         BigDecimal impact = transaction.getCustomerBalanceImpact();
         if (impact == null) {
@@ -460,19 +493,39 @@ public class TransactionService {
                             + "review it before editing or deleting it"
             );
         }
-        transaction.getCustomer().setBalance(
-                transaction.getCustomer().getBalance().subtract(impact)
-        );
+        customer.setBalance(customer.getBalance().subtract(impact));
     }
 
     private Transaction findTransaction(Long transactionId) {
         if (transactionId == null) {
             throw new BusinessRuleException("Transaction ID is required");
         }
-        return transactionRepository.findById(transactionId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Transaction not found: " + transactionId
-                ));
+        Transaction transaction = transactionRepository.findByIdForUpdate(transactionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Transaction not found: " + transactionId));
+        entityManager.refresh(transaction, LockModeType.PESSIMISTIC_WRITE);
+        return transaction;
+    }
+
+    private List<Transaction> lockTransactions(java.util.Collection<Long> ids) {
+        List<Transaction> locked = new java.util.ArrayList<>();
+        ids.stream().distinct().sorted().forEach(id -> transactionRepository.findByIdForUpdate(id)
+                .ifPresent(transaction -> {
+                    entityManager.refresh(transaction, LockModeType.PESSIMISTIC_WRITE);
+                    locked.add(transaction);
+                }));
+        return locked;
+    }
+
+    private Map<Long, Customer> lockCustomers(Long... ids) {
+        Map<Long, Customer> locked = new LinkedHashMap<>();
+        entityManager.flush();
+        Arrays.stream(ids).filter(Objects::nonNull).distinct().sorted().forEach(id -> {
+            Customer customer = customerRepository.findByIdForUpdate(id)
+                    .orElseThrow(() -> new ResourceNotFoundException("Customer not found with id: " + id));
+            entityManager.refresh(customer, LockModeType.PESSIMISTIC_WRITE);
+            locked.put(id, customer);
+        });
+        return locked;
     }
 
     @Transactional(readOnly = true)

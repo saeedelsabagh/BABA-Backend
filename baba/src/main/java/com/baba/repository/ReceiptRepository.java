@@ -1,6 +1,8 @@
 package com.baba.repository;
 
 import com.baba.entity.Receipt;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -13,6 +15,8 @@ public interface ReceiptRepository extends JpaRepository<Receipt, Long> {
     boolean existsByReceiptNumber(String receiptNumber);
 
     List<Receipt> findByCustomerId(Long customerId);
+
+    Page<Receipt> findByCustomerId(Long customerId, Pageable pageable);
 
     boolean existsByCustomerId(Long customerId);
 

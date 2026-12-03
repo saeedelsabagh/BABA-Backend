@@ -1,18 +1,12 @@
 package com.baba.Service;
 
-import com.baba.entity.Invoice;
-import com.baba.entity.Transaction;
 import com.baba.enums.CustomerCategory;
-import com.baba.enums.InvoiceDirection;
-import com.baba.enums.InvoiceStatus;
 import com.baba.enums.InvoiceType;
 import com.baba.enums.StockOperationType;
 import com.baba.enums.TransactionType;
 import com.baba.repository.CustomerRepository;
 import com.baba.repository.InvoiceRepository;
 import com.baba.repository.InvoiceItemRepository;
-import com.baba.repository.InvoiceItemDiscountProjection;
-import com.baba.repository.InvoicePaymentSummaryProjection;
 import com.baba.repository.StockReturnWasteRepository;
 import com.baba.repository.TransactionRepository;
 import org.springframework.stereotype.Service;
@@ -20,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,20 +42,11 @@ public class DashboardSummaryService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> getSummary() {
-        Map<Long, BigDecimal> paidByInvoice = new LinkedHashMap<>();
-        for (InvoicePaymentSummaryProjection row : transactionRepository.sumInvoiceNetPayments(
-                TransactionType.incomingTypes(), TransactionType.outgoingTypes())) {
-            paidByInvoice.put(row.getInvoiceId(), row.getPaid());
-        }
-        Map<Long, BigDecimal> discountByInvoice = new LinkedHashMap<>();
-        for (InvoiceItemDiscountProjection row : invoiceItemRepository.sumDiscountByInvoice()) {
-            discountByInvoice.put(row.getInvoiceId(), row.getDiscount());
-        }
-
         BigDecimal salesBeforeDiscount = BigDecimal.ZERO;
         BigDecimal totalDiscount = BigDecimal.ZERO;
         BigDecimal totalSales = BigDecimal.ZERO;
-        BigDecimal totalPaid = BigDecimal.ZERO;
+        BigDecimal totalPaid = zero(transactionRepository.dashboardInvoicePayments(
+                TransactionType.incomingTypes(), TransactionType.outgoingTypes()));
         BigDecimal totalReceived = BigDecimal.ZERO;
         BigDecimal totalDisbursed = BigDecimal.ZERO;
         Map<Long, BigDecimal> customerBalances = new LinkedHashMap<>();
@@ -73,81 +59,68 @@ public class DashboardSummaryService {
         BigDecimal[] monthly = new BigDecimal[12];
         java.util.Arrays.fill(monthly, BigDecimal.ZERO);
 
-        for (Invoice invoice : invoiceRepository.findAllWithCustomer()) {
-            if (invoice.getDirection() == InvoiceDirection.PURCHASE) {
-                if (invoice.getStatus() == InvoiceStatus.CONFIRMED && invoice.getCustomer() != null) {
-                    addBalance(customerBalances, invoice.getCustomer().getId(), zero(invoice.getTotal()).negate());
-                }
-                continue;
-            }
-            if (invoice.getDirection() != InvoiceDirection.SALE) continue;
-            boolean included = invoice.getStatus() == InvoiceStatus.CONFIRMED
-                    || (invoice.getType() == InvoiceType.SMALL_WHOLESALE
-                    && invoice.getStatus() != InvoiceStatus.CANCELLED);
-            if (!included) continue;
-
-            BigDecimal total = zero(invoice.getTotal());
-            if (invoice.getCustomer() == null) {
-                addBalance(anonymousInvoiceBalances, invoice.getId(), total);
-            } else {
-                addBalance(customerBalances, invoice.getCustomer().getId(), total);
-            }
-            BigDecimal subtotal = zero(invoice.getSubtotal());
-            BigDecimal discount = zero(invoice.getDiscount()).add(discountByInvoice.getOrDefault(invoice.getId(), BigDecimal.ZERO));
-            salesBeforeDiscount = salesBeforeDiscount.add(subtotal).add(discountByInvoice.getOrDefault(invoice.getId(), BigDecimal.ZERO));
-            totalDiscount = totalDiscount.add(discount);
+        BigDecimal itemDiscount = zero(invoiceItemRepository.dashboardDiscountTotal());
+        for (Object[] row : invoiceRepository.dashboardSalesByType()) {
+            InvoiceType type = (InvoiceType) row[0];
+            BigDecimal total = zero((BigDecimal) row[2]);
+            salesBeforeDiscount = salesBeforeDiscount.add(zero((BigDecimal) row[3]));
+            totalDiscount = totalDiscount.add(zero((BigDecimal) row[4]));
             totalSales = totalSales.add(total);
-            totalPaid = totalPaid.add(paidByInvoice.getOrDefault(invoice.getId(), BigDecimal.ZERO));
-            if (invoice.getType() == InvoiceType.BIG_WHOLESALE) bigSales = bigSales.add(total);
-            if (invoice.getType() == InvoiceType.MEDIUM_WHOLESALE) mediumSales = mediumSales.add(total);
-            if (invoice.getType() == InvoiceType.SMALL_WHOLESALE) {
+            if (type == InvoiceType.BIG_WHOLESALE) bigSales = bigSales.add(total);
+            if (type == InvoiceType.MEDIUM_WHOLESALE) mediumSales = mediumSales.add(total);
+            if (type == InvoiceType.SMALL_WHOLESALE) {
                 retailSales = retailSales.add(total);
-                retailCount++;
-            }
-            if (invoice.getCreatedAt() != null && invoice.getCreatedAt().getYear() == currentYear) {
-                int month = invoice.getCreatedAt().getMonthValue() - 1;
-                monthly[month] = monthly[month].add(total);
+                retailCount += ((Number) row[1]).longValue();
             }
         }
+        salesBeforeDiscount = salesBeforeDiscount.add(itemDiscount);
+        totalDiscount = totalDiscount.add(itemDiscount);
+        for (Object[] row : invoiceRepository.dashboardMonthlySales(
+                LocalDateTime.of(currentYear, 1, 1, 0, 0),
+                LocalDateTime.of(currentYear + 1, 1, 1, 0, 0))) {
+            monthly[((Number) row[0]).intValue() - 1] = zero((BigDecimal) row[1]);
+        }
+        for (Object[] row : invoiceRepository.dashboardCustomerInvoiceBalances()) {
+            addBalance(customerBalances, ((Number) row[0]).longValue(), zero((BigDecimal) row[1]));
+        }
+        for (Object[] row : invoiceRepository.dashboardAnonymousInvoiceBalances()) {
+            anonymousInvoiceBalances.put(((Number) row[0]).longValue(), zero((BigDecimal) row[1]));
+        }
 
-        for (Transaction transaction : transactionRepository.findAllByOrderByCreatedAtDesc()) {
-            BigDecimal amount = zero(transaction.getAmount());
-            boolean incoming = transaction.getType().isIncoming();
+        for (Object[] row : transactionRepository.dashboardCashFlow()) {
+            BigDecimal amount = zero((BigDecimal) row[1]);
+            boolean incoming = ((TransactionType) row[0]).isIncoming();
             if (incoming) totalReceived = totalReceived.add(amount);
             else totalDisbursed = totalDisbursed.add(amount);
-            BigDecimal change = incoming ? amount.negate() : amount;
-            Long customerId = transaction.getCustomer() != null
-                    ? transaction.getCustomer().getId()
-                    : transaction.getInvoice() != null && transaction.getInvoice().getCustomer() != null
-                        ? transaction.getInvoice().getCustomer().getId() : null;
-            if (customerId != null) addBalance(customerBalances, customerId, change);
-            else if (transaction.getInvoice() != null && anonymousInvoiceBalances.containsKey(transaction.getInvoice().getId())) {
-                addBalance(anonymousInvoiceBalances, transaction.getInvoice().getId(), change);
+        }
+        for (Object[] row : transactionRepository.dashboardCustomerBalances()) {
+            BigDecimal change = ((TransactionType) row[1]).isIncoming()
+                    ? zero((BigDecimal) row[2]).negate() : zero((BigDecimal) row[2]);
+            addBalance(customerBalances, ((Number) row[0]).longValue(), change);
+        }
+        for (Object[] row : transactionRepository.dashboardAnonymousInvoiceBalances()) {
+            Long invoiceId = ((Number) row[0]).longValue();
+            if (anonymousInvoiceBalances.containsKey(invoiceId)) {
+                BigDecimal change = ((TransactionType) row[1]).isIncoming()
+                        ? zero((BigDecimal) row[2]).negate() : zero((BigDecimal) row[2]);
+                addBalance(anonymousInvoiceBalances, invoiceId, change);
             }
         }
-
-        List<com.baba.entity.StockReturnWaste> stockOperations = stockReturnWasteRepository.findAll();
-        for (var operation : stockOperations) {
-            BigDecimal credit = operation.getType() == StockOperationType.RETURN
-                    ? zero(operation.getTotalValue())
-                    : zero(operation.getSoldUnitPrice()).multiply(BigDecimal.valueOf(operation.getQuantity()));
-            if (operation.getCustomer() != null) {
-                addBalance(customerBalances, operation.getCustomer().getId(), credit.negate());
-            } else if (operation.getInvoiceItem() != null && operation.getInvoiceItem().getInvoice() != null) {
-                Long invoiceId = operation.getInvoiceItem().getInvoice().getId();
-                if (anonymousInvoiceBalances.containsKey(invoiceId)) {
-                    addBalance(anonymousInvoiceBalances, invoiceId, credit.negate());
-                }
+        for (Object[] row : stockReturnWasteRepository.dashboardCustomerCredits()) {
+            addBalance(customerBalances, ((Number) row[0]).longValue(), zero((BigDecimal) row[1]).negate());
+        }
+        for (Object[] row : stockReturnWasteRepository.dashboardAnonymousInvoiceCredits()) {
+            Long invoiceId = ((Number) row[0]).longValue();
+            if (anonymousInvoiceBalances.containsKey(invoiceId)) {
+                addBalance(anonymousInvoiceBalances, invoiceId, zero((BigDecimal) row[1]).negate());
             }
         }
-        BigDecimal totalReturns = stockOperations.stream()
-                .filter(operation -> operation.getType() == StockOperationType.RETURN)
-                .map(operation -> zero(operation.getTotalValue()))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal stockLoss = stockOperations.stream()
-                .filter(operation -> operation.getType() == StockOperationType.WASTE)
-                .map(operation -> zero(operation.getTotalValue()))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalReturns = BigDecimal.ZERO;
+        BigDecimal stockLoss = BigDecimal.ZERO;
+        for (Object[] row : stockReturnWasteRepository.dashboardTotals()) {
+            if (row[0] == StockOperationType.RETURN) totalReturns = zero((BigDecimal) row[1]);
+            if (row[0] == StockOperationType.WASTE) stockLoss = zero((BigDecimal) row[1]);
+        }
 
         List<Map<String, Object>> monthlySales = new ArrayList<>();
         for (int i = 0; i < monthly.length; i++) {

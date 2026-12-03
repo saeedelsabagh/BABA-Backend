@@ -62,7 +62,9 @@ public class ExternalManufacturingService {
 
     public ExternalManufacturingOrderDTO update(Long id, ExternalManufacturingOrderDTO dto) {
         validate(dto);
-        ExternalManufacturingOrder order = findOrder(id);
+        ExternalManufacturingOrder order = findOrderForUpdate(id);
+        if (order.getStatus() == ExternalManufacturingStatus.CANCELLED)
+            throw new BusinessRuleException("أعد تفعيل أمر التصنيع قبل تعديله.");
         reverseStock(order, "تعديل أمر التصنيع " + order.getOrderNumber());
         applyHeader(order, dto);
         replaceLines(order, dto);
@@ -72,18 +74,27 @@ public class ExternalManufacturingService {
 
     public void updateStatus(Long id, ExternalManufacturingStatus status) {
         if (status == null) throw new BusinessRuleException("حالة أمر التصنيع مطلوبة");
-        ExternalManufacturingOrder order = findOrder(id);
+        ExternalManufacturingOrder order = findOrderForUpdate(id);
         boolean wasCancelled = order.getStatus() == ExternalManufacturingStatus.CANCELLED;
         boolean nowCancelled = status == ExternalManufacturingStatus.CANCELLED;
         if (wasCancelled != nowCancelled) {
-            if (nowCancelled) restoreOutstandingMaterials(order, "إلغاء أمر التصنيع " + order.getOrderNumber());
-            else dispatchOutstandingMaterials(order, "إعادة تفعيل أمر التصنيع " + order.getOrderNumber());
+            if (nowCancelled) {
+                reverseReceivedProducts(order, "إلغاء أمر التصنيع " + order.getOrderNumber());
+                restoreOutstandingMaterials(order, "إلغاء أمر التصنيع " + order.getOrderNumber());
+            } else {
+                dispatchOutstandingMaterials(order, "إعادة تفعيل أمر التصنيع " + order.getOrderNumber());
+                if (movementRepository.existsByNotesStartingWith(
+                        "إلغاء أمر التصنيع " + order.getOrderNumber() + " - عكس استلام منتج"))
+                    restoreReceivedProducts(order, "إعادة تفعيل أمر التصنيع " + order.getOrderNumber());
+            }
         }
         order.setStatus(status);
     }
 
     public void delete(Long id) {
-        ExternalManufacturingOrder order = findOrder(id);
+        ExternalManufacturingOrder order = findOrderForUpdate(id);
+        if (order.getStatus() == ExternalManufacturingStatus.CANCELLED)
+            throw new BusinessRuleException("أعد تفعيل أمر التصنيع قبل حذفه.");
         reverseStock(order, "حذف أمر التصنيع " + order.getOrderNumber());
         orderRepository.delete(order);
     }
@@ -92,6 +103,11 @@ public class ExternalManufacturingService {
 
     private ExternalManufacturingOrder findOrder(Long id) {
         return orderRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("أمر التصنيع غير موجود: " + id));
+    }
+
+    private ExternalManufacturingOrder findOrderForUpdate(Long id) {
+        return orderRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("أمر التصنيع غير موجود: " + id));
     }
 
     private void validate(ExternalManufacturingOrderDTO dto) {
@@ -227,9 +243,30 @@ public class ExternalManufacturingService {
         }
     }
 
+    private void reverseReceivedProducts(ExternalManufacturingOrder order, String memo) {
+        for (ExternalManufacturingProduct output : order.getProducts()) {
+            if (output.getReceivedQuantity() <= 0) continue;
+            try {
+                changeStock(output.getWarehouse(), output.getProduct(), -output.getReceivedQuantity(),
+                        memo + " - عكس استلام منتج");
+            } catch (InsufficientStockException exception) {
+                throw new BusinessRuleException("لا يمكن إلغاء أمر التصنيع: كمية المنتج النهائي المتاحة غير كافية في المخزن.");
+            }
+        }
+    }
+
+    private void restoreReceivedProducts(ExternalManufacturingOrder order, String memo) {
+        for (ExternalManufacturingProduct output : order.getProducts())
+            if (output.getReceivedQuantity() > 0)
+                changeStock(output.getWarehouse(), output.getProduct(), output.getReceivedQuantity(),
+                        memo + " - إعادة استلام منتج");
+    }
+
     private void changeStock(Warehouse warehouse, Product product, int delta, String memo) { changeStock(warehouse, product, delta, memo, true); }
     private void changeStock(Warehouse warehouse, Product product, int delta, String memo, boolean record) {
         if (delta == 0) return;
+        warehouseRepository.findByIdForUpdate(warehouse.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("المخزن غير موجود: " + warehouse.getId()));
         WarehouseStock stock = stockRepository.findByWarehouseIdAndProductIdForUpdate(warehouse.getId(), product.getId()).orElse(null);
         if (stock == null) {
             if (delta < 0) throw new InsufficientStockException(product.getId(), warehouse.getId(), -delta, 0);

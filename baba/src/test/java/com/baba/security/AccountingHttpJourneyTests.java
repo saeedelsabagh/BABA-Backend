@@ -63,10 +63,10 @@ class AccountingHttpJourneyTests {
   amount(dec(afterExpense,"outstanding").subtract(dec(afterPayment,"outstanding")),"-5");
   ok(token,"DELETE","/api/customers/"+customerId+"/transactions/"+paymentId,null,null,204);
   ok(token,"DELETE","/api/customers/"+customerId+"/transactions/"+receiptId,null,null,204);
-  String returnJson="{\"type\":\"RETURN\",\"productId\":"+ids[1]+",\"warehouseId\":"+ids[0]+",\"invoiceItemId\":"+itemId+",\"customerId\":"+customerId+",\"quantity\":1,\"operationDate\":\""+LocalDate.now()+"\"}";
-  JsonNode returned=ok(token,"POST","/api/returns-waste",returnJson,"application/json",201);long returnId=returned.get("id").asLong();amount(dec(returned,"totalValue"),"36.67");
-  JsonNode summary=ok(token,"GET","/api/dashboard/summary",null,null,200);amount(dec(summary,"outstanding").subtract(dec(base,"outstanding")),"43.33");
-  JsonNode customerSummary=ok(token,"GET","/api/customers/"+customerId+"/invoices/summary",null,null,200);amount(dec(customerSummary,"returnTotal"),"36.67");assertEquals(1,customerSummary.get("returnCount").asInt());
+  String returnJson="{\"type\":\"RETURN\",\"productId\":"+ids[1]+",\"warehouseId\":"+ids[0]+",\"customerId\":"+customerId+",\"quantity\":1,\"operationDate\":\""+LocalDate.now()+"\"}";
+  JsonNode returned=ok(token,"POST","/api/returns-waste",returnJson,"application/json",201);long returnId=returned.get("id").asLong();amount(dec(returned,"totalValue"),"40");assertTrue(returned.get("invoiceItemId").isNull());
+  JsonNode summary=ok(token,"GET","/api/dashboard/summary",null,null,200);amount(dec(summary,"outstanding").subtract(dec(base,"outstanding")),"40");
+  JsonNode customerSummary=ok(token,"GET","/api/customers/"+customerId+"/invoices/summary",null,null,200);amount(dec(customerSummary,"returnTotal"),"40");assertEquals(1,customerSummary.get("returnCount").asInt());
   JsonNode page=ok(token,"GET","/api/invoices/page?customerId="+customerId+"&status=CONFIRMED",null,null,200);assertEquals(1,page.get("totalElements").asInt());
   ok(token,"DELETE","/api/returns-waste/"+returnId,null,null,204);
   ok(token,"DELETE","/api/customers/"+customerId+"/transactions/"+transactionId,null,null,204);

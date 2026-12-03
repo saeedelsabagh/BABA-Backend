@@ -88,10 +88,22 @@ public class TransactionController {
     }
 
     @GetMapping("/api/customers/{customerId}/transactions")
-    public List<TransactionDTO> getCustomerTransactions(
-            @PathVariable Long customerId
+    public PagedResponse<TransactionDTO> getCustomerTransactions(
+            @PathVariable Long customerId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) LocalDate fromDate,
+            @RequestParam(required = false) LocalDate toDate
     ) {
-        return transactionService.getCustomerTransactions(customerId);
+        return transactionService.getCustomerTransactionPage(customerId, fromDate, toDate, page, size);
+    }
+
+    @GetMapping("/api/customers/{customerId}/transactions/summary")
+    public TransactionService.CustomerTransactionSummary getCustomerTransactionSummary(
+            @PathVariable Long customerId,
+            @RequestParam(required = false) LocalDate fromDate,
+            @RequestParam(required = false) LocalDate toDate) {
+        return transactionService.getCustomerTransactionSummary(customerId, fromDate, toDate);
     }
 
     @PostMapping(

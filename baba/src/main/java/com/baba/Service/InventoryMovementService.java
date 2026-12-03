@@ -219,6 +219,14 @@ public class InventoryMovementService {
 
     private void ensureManualMovement(InventoryMovement movement) {
         if (movement.getNotes() != null
+                && (movement.getNotes().startsWith("أمر تصنيع MO-")
+                || movement.getNotes().startsWith("تعديل أمر التصنيع MO-")
+                || movement.getNotes().startsWith("حذف أمر التصنيع MO-")
+                || movement.getNotes().startsWith("إلغاء أمر التصنيع MO-")
+                || movement.getNotes().startsWith("إعادة تفعيل أمر التصنيع MO-"))) {
+            throw new BusinessRuleException("حركات التصنيع تُعدَّل أو تُعكس من أمر التصنيع فقط.");
+        }
+        if (movement.getNotes() != null
                 && (movement.getNotes().startsWith("مرتجع مخزون ")
                 || movement.getNotes().startsWith("تالف مخزون "))) {
             throw new BusinessRuleException(
@@ -269,7 +277,7 @@ public class InventoryMovementService {
         if (movementId == null) {
             throw new BusinessRuleException("Movement ID is required");
         }
-        return movementRepository.findById(movementId)
+        return movementRepository.findByIdForUpdate(movementId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Inventory movement not found: " + movementId
                 ));
