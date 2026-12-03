@@ -44,6 +44,7 @@ class BackupDeviceServiceTest {
         var auth = new UsernamePasswordAuthenticationToken("admin@example.test", null);
         var request = new MockHttpServletRequest();
         Path exe = Files.createFile(temp.resolve("mysqldump"));
+        exe.toFile().setExecutable(true);
         var settings = new BackupSettings(temp, exe, "jdbc:mysql://localhost/test", "user", "password",
                 "https://r2.example.test", "access", "secret", "baba", "auto", 7, Duration.ofMinutes(1));
         BackupStore store = new BackupStore() {

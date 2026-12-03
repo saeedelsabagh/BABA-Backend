@@ -19,6 +19,7 @@ class BackupServiceTest {
 
     private BackupSettings settings(int retention) throws IOException {
         Path executable = Files.createFile(temp.resolve("mysqldump-fake"));
+        executable.toFile().setExecutable(true);
         return new BackupSettings(temp.resolve("backups"), executable,
                 "jdbc:mysql://localhost:3306/baba", "test", "test", "https://r2.example.test",
                 "access", "secret", "baba", "auto", retention, Duration.ofSeconds(5));
