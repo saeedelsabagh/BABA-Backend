@@ -88,7 +88,7 @@ public class WarehouseStockService {
             InventoryMovement latest = latestPurchases.get(stock.getProduct().getId());
             Long supplierId = supplierId(stock, latest);
             return convertToDTO(stock, prices.get(new PriceKey(stock.getProduct().getId(), supplierId)),
-                    latest, suppliers.get(supplierId));
+                    latest, supplierId == null ? null : suppliers.get(supplierId));
         }).toList();
     }
 

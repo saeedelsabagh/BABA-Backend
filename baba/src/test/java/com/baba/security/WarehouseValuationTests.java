@@ -160,6 +160,22 @@ class WarehouseValuationTests {
         assertThrows(AccessDeniedException.class, () -> stockController.getValuationSuppliers(stockId));
     }
 
+    @Test void adminCanListWarehouseWithoutSupplier() {
+        Long warehouseId = tx.execute(status -> {
+            Warehouse warehouse = new Warehouse();
+            warehouse.setName("No supplier " + System.nanoTime());
+            em.persist(warehouse);
+            stock(warehouse, product("No supplier item " + System.nanoTime()), 2, null);
+            em.flush();
+            return warehouse.getId();
+        });
+        role("ADMIN");
+        List<WarehouseStockDTO> rows = stockService.getWarehouseItems(warehouseId);
+        assertEquals(1, rows.size());
+        assertNull(rows.get(0).getValuationSupplierId());
+        assertEquals("SUPPLIER_REQUIRED", rows.get(0).getValuationStatus());
+    }
+
     private Product product(String name) {
         Product product = new Product(); product.setName(name); em.persist(product); return product;
     }
