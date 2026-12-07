@@ -32,11 +32,11 @@ class InvoiceProductSearchTests {
   em.flush();
   assertTrue(search.search("",InvoiceType.SMALL_WHOLESALE,InvoiceDirection.SALE,null,0,25).content().isEmpty());
   var first=search.search("PagingFixture",InvoiceType.SMALL_WHOLESALE,InvoiceDirection.SALE,null,0,25);
-  assertEquals(25,first.content().size());assertTrue(first.hasNext());assertEquals(0,new BigDecimal("15").compareTo(first.content().getFirst().unitPrice()));
+  assertEquals(25,first.content().size());assertTrue(first.hasNext());assertEquals(0,new BigDecimal("15").compareTo(first.content().get(0).unitPrice()));
   var last=search.search("PagingFixture",InvoiceType.SMALL_WHOLESALE,InvoiceDirection.SALE,null,1,25);
   assertEquals(9,last.content().size());assertFalse(last.hasNext());
   var fixed=search.search("PagingFixture",InvoiceType.BIG_WHOLESALE,InvoiceDirection.SALE,c.getId(),0,25);
-  assertEquals(25,fixed.content().size());assertEquals(0,new BigDecimal("9").compareTo(fixed.content().getFirst().unitPrice()));
+  assertEquals(25,fixed.content().size());assertEquals(0,new BigDecimal("9").compareTo(fixed.content().get(0).unitPrice()));
   var purchase=search.search("PagingFixture",InvoiceType.SMALL_WHOLESALE,InvoiceDirection.PURCHASE,c.getId(),0,50);
   assertEquals(35,purchase.content().size());assertTrue(purchase.content().stream().anyMatch(p->p.quantity()==0));assertFalse(purchase.hasNext());
  }
@@ -50,13 +50,13 @@ class InvoiceProductSearchTests {
   ProductPrice wholesalePrice=new ProductPrice();wholesalePrice.setProduct(product);wholesalePrice.setCategory(PriceCategory.MEDIUM_WHOLESALE);wholesalePrice.setPrice(new BigDecimal("13"));em.persist(wholesalePrice);
   em.flush();
   var retailPurchase=search.search("UnpricedSearchFixture",InvoiceType.SMALL_WHOLESALE,InvoiceDirection.PURCHASE,retail.getId(),0,25);
-  assertEquals(1,retailPurchase.content().size());assertEquals(0,retailPurchase.content().getFirst().quantity());
-  assertEquals(0,new BigDecimal("7").compareTo(retailPurchase.content().getFirst().unitPrice()));
+  assertEquals(1,retailPurchase.content().size());assertEquals(0,retailPurchase.content().get(0).quantity());
+  assertEquals(0,new BigDecimal("7").compareTo(retailPurchase.content().get(0).unitPrice()));
   stock.setQuantity(5);em.flush();
   var wholesaleSale=search.search("UnpricedSearchFixture",InvoiceType.BIG_WHOLESALE,InvoiceDirection.SALE,wholesale.getId(),0,25);
-  assertEquals(1,wholesaleSale.content().size());assertEquals(0,new BigDecimal("13").compareTo(wholesaleSale.content().getFirst().unitPrice()));
+  assertEquals(1,wholesaleSale.content().size());assertEquals(0,new BigDecimal("13").compareTo(wholesaleSale.content().get(0).unitPrice()));
   CustomerPrice fixedPrice=new CustomerPrice();fixedPrice.setCustomer(wholesale);fixedPrice.setProduct(product);fixedPrice.setPrice(new BigDecimal("11"));em.persist(fixedPrice);em.flush();
-  assertEquals(0,new BigDecimal("11").compareTo(search.search("UnpricedSearchFixture",InvoiceType.BIG_WHOLESALE,InvoiceDirection.PURCHASE,wholesale.getId(),0,25).content().getFirst().unitPrice()));
+  assertEquals(0,new BigDecimal("11").compareTo(search.search("UnpricedSearchFixture",InvoiceType.BIG_WHOLESALE,InvoiceDirection.PURCHASE,wholesale.getId(),0,25).content().get(0).unitPrice()));
  }
 
  @Test void fixedPriceCustomerSeesPricedAndUnpricedStockInBothSearches(){

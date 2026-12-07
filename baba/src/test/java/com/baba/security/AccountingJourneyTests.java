@@ -84,7 +84,7 @@ class AccountingJourneyTests {
   Map<String,Object> customerSummary=invoices.getCustomerInvoiceSummary(customer.getId());amount(customerSummary.get("invoiceTotal"),"110");amount(customerSummary.get("paidTotal"),"30");amount(customerSummary.get("returnTotal"),"40");assertEquals(1L,((Number)customerSummary.get("returnCount")).longValue());
   amount(customers.getCustomer(customer.getId()).getBalance(),"0");
   amount(dashboard.getSummary().get("outstanding"),"40");
-  assertEquals(0,em.find(InvoiceItem.class,created.getItems().getFirst().getId()).getReturnedQuantity());
+  assertEquals(0,em.find(InvoiceItem.class,created.getItems().get(0).getId()).getReturnedQuantity());
   assertEquals(8,em.find(WarehouseStock.class,stock.getId()).getQuantity());
   StockReturnWasteDTO more=new StockReturnWasteDTO();more.setType(StockOperationType.RETURN);more.setProductId(product.getId());more.setWarehouseId(warehouse.getId());more.setCustomerId(customer.getId());more.setQuantity(3);more.setOperationDate(LocalDate.now());StockReturnWasteDTO extra=returns.create(more);
   assertEquals(11,em.find(WarehouseStock.class,stock.getId()).getQuantity());
@@ -124,7 +124,7 @@ class AccountingJourneyTests {
   assertEquals(returnTo.getId(),saved.getWarehouseId());
   assertEquals(3,em.find(WarehouseStock.class,stock.getId()).getQuantity());
   assertEquals(1,em.createQuery("select s.quantity from WarehouseStock s where s.warehouse.id=:w and s.product.id=:p",Integer.class).setParameter("w",returnTo.getId()).setParameter("p",product.getId()).getSingleResult());
-  assertEquals(0,em.find(InvoiceItem.class,sale.getItems().getFirst().getId()).getReturnedQuantity());
+  assertEquals(0,em.find(InvoiceItem.class,sale.getItems().get(0).getId()).getReturnedQuantity());
   returned.setQuantity(2);
   returns.create(returned);
   assertEquals(3,em.createQuery("select s.quantity from WarehouseStock s where s.warehouse.id=:w and s.product.id=:p",Integer.class).setParameter("w",returnTo.getId()).setParameter("p",product.getId()).getSingleResult());

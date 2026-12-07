@@ -75,7 +75,7 @@ public final class BackupDeviceService {
         if (token == null || !token.matches("[A-Za-z0-9_-]{43}")) return null;
         List<Device> found = jdbc.query("SELECT id,auto_download FROM backup_devices WHERE token_hash=? AND admin_user_id=?",
                 (rs, row) -> new Device(rs.getString(1), rs.getBoolean(2)), sha(token), adminId(auth));
-        return found.isEmpty() ? null : found.getFirst();
+        return found.isEmpty() ? null : found.get(0);
     }
 
     Device require(Authentication auth, HttpServletRequest request) {
@@ -118,7 +118,7 @@ public final class BackupDeviceService {
             var existing = jdbc.query("SELECT claim_token,size_bytes,sha256 FROM backup_downloads "
                             + "WHERE device_id=? AND backup_name=? AND status='IN_PROGRESS'",
                     (rs, row) -> new Claim(rs.getString(1), rs.getLong(2), rs.getString(3)), device.id(), name);
-            if (!existing.isEmpty()) return existing.getFirst();
+            if (!existing.isEmpty()) return existing.get(0);
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Already downloaded or in progress");
         }
     }
@@ -165,7 +165,7 @@ public final class BackupDeviceService {
         if (token == null || !token.matches("[0-9a-f-]{36}")) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         var rows = jdbc.query("SELECT status,served_at FROM backup_downloads WHERE device_id=? AND backup_name=? AND claim_token=?",
                 (rs, row) -> new ClaimState(rs.getString(1), rs.getTimestamp(2) != null), device.id(), name, token);
-        return rows.isEmpty() ? new ClaimState("MISSING", false) : rows.getFirst();
+        return rows.isEmpty() ? new ClaimState("MISSING", false) : rows.get(0);
     }
 
     void release(Device device, String name, String token) {

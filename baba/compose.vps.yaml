@@ -1,0 +1,81 @@
+name: baba
+
+services:
+  frontend:
+    build: ${BABA_FRONTEND_CONTEXT:-../../BABA-Frontend}
+    restart: unless-stopped
+    networks:
+      edge:
+        aliases: [baba-frontend]
+
+  backend:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      BABA_DB_URL: jdbc:mysql://database:3306/baba_db?allowPublicKeyRetrieval=true&sslMode=DISABLED
+      BABA_DB_USERNAME: baba
+      BABA_DB_PASSWORD: ${BABA_DB_PASSWORD:?Set BABA_DB_PASSWORD}
+      JWT_SECRET: ${BABA_JWT_SECRET:?Set BABA_JWT_SECRET}
+      APP_CORS_ALLOWED_ORIGINS: https://${BABA_DOMAIN:-baba2007.duckdns.org}
+      SESSION_COOKIE_SECURE: "true"
+      DDL_AUTO: validate
+      TRANSACTION_UPLOAD_DIR: /app/uploads/transactions
+      BABA_BACKUP_DIR: /app/backups
+      BABA_BACKUP_ENABLED: ${BABA_BACKUP_ENABLED:-false}
+      BABA_BACKUP_SCHEDULE_ENABLED: ${BABA_BACKUP_SCHEDULE_ENABLED:-false}
+      BABA_BACKUP_MANAGEMENT_ENABLED: ${BABA_BACKUP_MANAGEMENT_ENABLED:-false}
+      BABA_BACKUP_CRON: ${BABA_BACKUP_CRON:-0 0 23 * * *}
+      BABA_BACKUP_ZONE: ${BABA_BACKUP_ZONE:-Africa/Cairo}
+      BABA_BACKUP_RETENTION: ${BABA_BACKUP_RETENTION:-7}
+      BABA_BACKUP_TIMEOUT_MINUTES: ${BABA_BACKUP_TIMEOUT_MINUTES:-30}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET_NAME: ${R2_BUCKET_NAME:-baba}
+      R2_REGION: ${R2_REGION:-auto}
+    volumes:
+      - uploads:/app/uploads
+      - backups:/app/backups
+    healthcheck:
+      test: [CMD, curl, -fsS, --max-time, "3", "http://127.0.0.1:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      edge:
+        aliases: [baba-backend]
+      data:
+
+  database:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: baba_db
+      MYSQL_USER: baba
+      MYSQL_PASSWORD: ${BABA_DB_PASSWORD:?Set BABA_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${BABA_DB_ROOT_PASSWORD:?Set BABA_DB_ROOT_PASSWORD}
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" -e "SELECT 1" >/dev/null']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    volumes:
+      - mysql:/var/lib/mysql
+    networks: [data]
+
+networks:
+  edge:
+    external: true
+    name: baba-edge
+  data:
+    internal: true
+
+volumes:
+  mysql:
+  uploads:
+  backups:

@@ -71,8 +71,8 @@ class ReturnableInvoiceItemsBatchTests {
                 "invoice, items and warehouse lookup must be batched: " + statistics.getPrepareStatementCount());
         assertEquals(List.of(available.getId(), noMovement.getId()),
                 defaults.stream().map(ReturnableInvoiceItemDTO::getInvoiceItemId).toList());
-        assertEquals(3, defaults.getFirst().getAvailableQuantity());
-        assertEquals(second.getId(), defaults.getFirst().getWarehouseId());
+        assertEquals(3, defaults.get(0).getAvailableQuantity());
+        assertEquals(second.getId(), defaults.get(0).getWarehouseId());
         assertNull(defaults.get(1).getWarehouseId());
 
         em.clear(); statistics.clear();
