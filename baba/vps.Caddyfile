@@ -1,0 +1,10 @@
+baba2007.duckdns.org {
+	@backend path /api /api/* /actuator/health
+	handle @backend {
+		reverse_proxy baba-backend:8081
+	}
+
+	handle {
+		reverse_proxy baba-frontend:80
+	}
+}

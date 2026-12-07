@@ -147,7 +147,7 @@ public class InvoiceService {
             throw new ResourceNotFoundException("Customer not found: " + customerId);
         }
         List<Object[]> summaryRows = invoiceRepository.summarizeCustomerSales(customerId);
-        Object[] summary = summaryRows.isEmpty() ? null : summaryRows.getFirst();
+        Object[] summary = summaryRows.isEmpty() ? null : summaryRows.get(0);
         long count = summary == null || summary[0] == null ? 0 : ((Number) summary[0]).longValue();
         BigDecimal total = summary == null || summary[1] == null ? BigDecimal.ZERO : (BigDecimal) summary[1];
         BigDecimal paid = transactionService.getInvoicePaymentSummary(customerId);

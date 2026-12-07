@@ -1,0 +1,66 @@
+name: baba
+
+services:
+  frontend:
+    build: ${BABA_FRONTEND_CONTEXT:-../../BABA-Frontend}
+    restart: unless-stopped
+    networks:
+      edge:
+        aliases: [baba-frontend]
+
+  backend:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      BABA_DB_URL: jdbc:mysql://database:3306/baba_db?allowPublicKeyRetrieval=true&sslMode=DISABLED
+      BABA_DB_USERNAME: baba
+      BABA_DB_PASSWORD: ${BABA_DB_PASSWORD:?Set BABA_DB_PASSWORD}
+      JWT_SECRET: ${BABA_JWT_SECRET:?Set BABA_JWT_SECRET}
+      APP_CORS_ALLOWED_ORIGINS: https://${BABA_DOMAIN:-baba2007.duckdns.org}
+      SESSION_COOKIE_SECURE: "true"
+      DDL_AUTO: validate
+      TRANSACTION_UPLOAD_DIR: /app/uploads/transactions
+    volumes:
+      - uploads:/app/uploads
+    healthcheck:
+      test: [CMD, curl, -fsS, --max-time, "3", "http://127.0.0.1:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      edge:
+        aliases: [baba-backend]
+      data:
+
+  database:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: baba_db
+      MYSQL_USER: baba
+      MYSQL_PASSWORD: ${BABA_DB_PASSWORD:?Set BABA_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${BABA_DB_ROOT_PASSWORD:?Set BABA_DB_ROOT_PASSWORD}
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" -e "SELECT 1" >/dev/null']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    volumes:
+      - mysql:/var/lib/mysql
+    networks: [data]
+
+networks:
+  edge:
+    external: true
+    name: baba-edge
+  data:
+    internal: true
+
+volumes:
+  mysql:
+  uploads:

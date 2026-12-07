@@ -370,11 +370,14 @@ class SecurityIntegrationTests {
   assertEquals(409,call("POST","/api/auth/register",null,registration("worker@example.test",rollbackRaw)).statusCode());
   assertEquals(201,call("POST","/api/auth/register",null,registration("second@example.test",rollbackRaw)).statusCode());
   var race=createCode(adminToken,"Concurrent");String raceCode=race.get("code").asText();
-  try(var executor=Executors.newFixedThreadPool(2)){
+  var executor=Executors.newFixedThreadPool(2);
+  try {
    var gate=new CountDownLatch(1);
    var a=executor.submit(()->{gate.await();return call("POST","/api/auth/register",null,registration("race-a@example.test",raceCode)).statusCode();});
    var b=executor.submit(()->{gate.await();return call("POST","/api/auth/register",null,registration("race-b@example.test",raceCode)).statusCode();});gate.countDown();
    var statuses=new ArrayList<>(List.of(a.get(30,TimeUnit.SECONDS),b.get(30,TimeUnit.SECONDS)));Collections.sort(statuses);assertEquals(List.of(201,400),statuses);
+  } finally {
+   executor.shutdownNow();
   }
   assertEquals(401,call("POST","/api/auth/login",null,Map.of("email","worker@example.test","password","incorrect-password")).statusCode());
   assertEquals(200,call("POST","/api/auth/login",null,Map.of("email","worker@example.test","password","Work1234")).statusCode());

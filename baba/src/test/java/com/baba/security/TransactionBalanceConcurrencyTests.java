@@ -45,7 +45,7 @@ class TransactionBalanceConcurrencyTests {
         amount(second, "2");
 
         parallel(List.of(
-                () -> transactions.updateElectronicTransaction(firstTransactions.getFirst(),
+                () -> transactions.updateElectronicTransaction(firstTransactions.get(0),
                         payment("1", second), null).getId(),
                 () -> transactions.updateElectronicTransaction(secondTransaction,
                         payment("2", first), null).getId()));
