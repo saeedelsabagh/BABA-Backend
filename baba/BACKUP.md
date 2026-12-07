@@ -25,6 +25,8 @@ Set these environment variables on the backend process (or in the ignored `.env.
 
 The existing MySQL JDBC URL, username, and password are reused. The R2 token needs object read/write/delete/list permissions for this bucket. Do not enable an R2 public development URL or public custom domain. The app does not set public object ACLs.
 
+The `compose.vps.yaml` stack named `baba` uses the existing `baba_mysql` and `baba_uploads` volumes and adds `baba_backups` at `/app/backups`. Supply the current database and JWT values and any R2 credentials through an untracked environment file. Backup jobs, automatic scheduling, and device-management APIs default to disabled. Existing host-directory backups are not copied into the new volume automatically.
+
 Examples: `MYSQLDUMP_PATH=/usr/bin/mysqldump` on Linux or `MYSQLDUMP_PATH=C:\\Program Files\\MySQL\\MySQL Server 8.0\\bin\\mysqldump.exe` on Windows. Set `BABA_BACKUP_DIR` to a persistent path outside the Git repository in production. The backend OS account needs write access there.
 
 ## Run and inspect

@@ -23,8 +23,22 @@ services:
       SESSION_COOKIE_SECURE: "true"
       DDL_AUTO: validate
       TRANSACTION_UPLOAD_DIR: /app/uploads/transactions
+      BABA_BACKUP_DIR: /app/backups
+      BABA_BACKUP_ENABLED: ${BABA_BACKUP_ENABLED:-false}
+      BABA_BACKUP_SCHEDULE_ENABLED: ${BABA_BACKUP_SCHEDULE_ENABLED:-false}
+      BABA_BACKUP_MANAGEMENT_ENABLED: ${BABA_BACKUP_MANAGEMENT_ENABLED:-false}
+      BABA_BACKUP_CRON: ${BABA_BACKUP_CRON:-0 0 23 * * *}
+      BABA_BACKUP_ZONE: ${BABA_BACKUP_ZONE:-Africa/Cairo}
+      BABA_BACKUP_RETENTION: ${BABA_BACKUP_RETENTION:-7}
+      BABA_BACKUP_TIMEOUT_MINUTES: ${BABA_BACKUP_TIMEOUT_MINUTES:-30}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET_NAME: ${R2_BUCKET_NAME:-baba}
+      R2_REGION: ${R2_REGION:-auto}
     volumes:
       - uploads:/app/uploads
+      - backups:/app/backups
     healthcheck:
       test: [CMD, curl, -fsS, --max-time, "3", "http://127.0.0.1:8081/actuator/health"]
       interval: 10s
@@ -64,3 +78,4 @@ networks:
 volumes:
   mysql:
   uploads:
+  backups:
