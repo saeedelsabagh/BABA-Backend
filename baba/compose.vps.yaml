@@ -2,7 +2,10 @@ name: baba
 
 services:
   frontend:
-    build: ${BABA_FRONTEND_CONTEXT:-../../BABA-Frontend}
+    build:
+      context: ${BABA_FRONTEND_CONTEXT:-../../BABA-Frontend}
+      args:
+        VITE_BACKUP_MANAGEMENT_ENABLED: ${VITE_BACKUP_MANAGEMENT_ENABLED:-false}
     restart: unless-stopped
     networks:
       edge:
