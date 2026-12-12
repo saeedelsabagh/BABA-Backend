@@ -61,19 +61,39 @@ final class R2BackupStore implements BackupStore {
     private final String bucket;
     private final Path localDirectory;
     private final long minimumPartSize;
+    private final BackupCrypto crypto;
     private final Map<String, String> verifiedEtags = new ConcurrentHashMap<>();
 
     R2BackupStore(S3Client s3, String bucket, Path localDirectory) {
         this(s3, bucket, localDirectory, 64 * MIB);
     }
 
+    R2BackupStore(S3Client s3, String bucket, Path localDirectory, BackupCrypto crypto) {
+        this(s3, bucket, localDirectory, 64 * MIB, crypto);
+    }
+
+    private static String contentType(String key) {
+        return key.endsWith(BackupCrypto.SUFFIX) ? "application/octet-stream" : "application/gzip";
+    }
+
+    private InputStream plaintext(InputStream input, String name) throws IOException {
+        if (!name.endsWith(BackupCrypto.SUFFIX)) return input;
+        if (crypto == null) throw new IOException("Encrypted backup key is unavailable");
+        return crypto.decrypt(input);
+    }
+
     R2BackupStore(S3Client s3, String bucket, Path localDirectory, long minimumPartSize) {
+        this(s3, bucket, localDirectory, minimumPartSize, null);
+    }
+
+    R2BackupStore(S3Client s3, String bucket, Path localDirectory, long minimumPartSize, BackupCrypto crypto) {
         if (minimumPartSize < 5 * MIB || minimumPartSize > 5L * 1024 * MIB)
             throw new IllegalArgumentException("Invalid multipart part size");
         this.s3 = s3;
         this.bucket = bucket;
         this.localDirectory = localDirectory;
         this.minimumPartSize = minimumPartSize;
+        this.crypto = crypto;
     }
 
     @Override public void uploadAndVerify(String key, Path file, long size, String sha256) {
@@ -81,7 +101,7 @@ final class R2BackupStore implements BackupStore {
         if (sha256 == null || !sha256.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid backup checksum");
         if (size > minimumPartSize) multipartUpload(key, file, size);
         else s3.putObject(PutObjectRequest.builder().bucket(bucket).key(key)
-                .contentType("application/gzip").build(), RequestBody.fromFile(file));
+                .contentType(contentType(key)).build(), RequestBody.fromFile(file));
         verifyContent(key, size, sha256);
 
         markVerified(key, size, sha256);
@@ -89,7 +109,7 @@ final class R2BackupStore implements BackupStore {
 
     private void multipartUpload(String key, Path file, long size) {
         String uploadId = s3.createMultipartUpload(CreateMultipartUploadRequest.builder()
-                .bucket(bucket).key(key).contentType("application/gzip").build()).uploadId();
+                .bucket(bucket).key(key).contentType(contentType(key)).build()).uploadId();
         boolean completed = false;
         try {
             long partSize = partSizeFor(size);
@@ -228,7 +248,8 @@ final class R2BackupStore implements BackupStore {
                 }
             }
             var counted = new CountingInput(remote);
-            try (var gzip = new java.util.zip.GZIPInputStream(new java.security.DigestInputStream(counted, digest))) {
+            try (var gzip = new java.util.zip.GZIPInputStream(
+                    plaintext(new java.security.DigestInputStream(counted, digest), key))) {
                 byte[] buffer = new byte[1024 * 1024];
                 long sqlBytes = 0;
                 for (int n; (n = gzip.read(buffer)) != -1;) sqlBytes += n;
@@ -304,7 +325,7 @@ final class R2BackupStore implements BackupStore {
                 Path local = localDirectory.resolve(name);
                 try {
                     if (Files.isRegularFile(local, LinkOption.NOFOLLOW_LINKS) && Files.size(local) == object.size()
-                            && validGzip(local)) {
+                            && validBackup(local)) {
                         String digest = checksum(local);
                         verifyContent(key, object.size(), digest);
                         markVerified(key, object.size(), digest);
@@ -318,8 +339,9 @@ final class R2BackupStore implements BackupStore {
         return verified;
     }
 
-    private static boolean validGzip(Path file) throws IOException {
-        try (var gzip = new java.util.zip.GZIPInputStream(Files.newInputStream(file))) {
+    private boolean validBackup(Path file) throws IOException {
+        try (var input = Files.newInputStream(file);
+             var gzip = new java.util.zip.GZIPInputStream(plaintext(input, file.getFileName().toString()))) {
             byte[] buffer = new byte[1024 * 1024];
             long bytes = 0;
             for (int n; (n = gzip.read(buffer)) != -1;) bytes += n;

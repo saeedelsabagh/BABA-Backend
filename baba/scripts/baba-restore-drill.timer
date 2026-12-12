@@ -1,0 +1,10 @@
+[Unit]
+Description=Run BABA backup restore drill every week
+
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00 Africa/Cairo
+Persistent=true
+Unit=baba-restore-drill.service
+
+[Install]
+WantedBy=timers.target

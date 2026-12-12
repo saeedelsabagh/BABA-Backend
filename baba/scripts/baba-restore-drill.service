@@ -1,0 +1,9 @@
+[Unit]
+Description=BABA weekly backup restore drill
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/root/BABA-deploy/.env
+ExecStart=/usr/local/sbin/baba-restore-drill

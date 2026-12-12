@@ -25,7 +25,7 @@ import org.slf4j.LoggerFactory;
 
 public final class BackupService implements AutoCloseable {
     static final String PREFIX = "backups/full/";
-    private static final Pattern NAME = Pattern.compile("baba-\\d{8}T\\d{6}Z-[0-9a-f]{32}\\.sql\\.gz");
+    private static final Pattern NAME = Pattern.compile("baba-\\d{8}T\\d{6}Z-[0-9a-f]{32}\\.sql\\.gz(?:\\.enc)?");
     static boolean isBackupName(String name) { return NAME.matcher(name).matches(); }
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
     private static final Logger log = LoggerFactory.getLogger(BackupService.class);
@@ -35,6 +35,8 @@ public final class BackupService implements AutoCloseable {
     private final BackupStore store;
     private final BackupLock lock;
     private final BackupNotifier notifier;
+    private final boolean catchUpEnabled;
+    private final BackupCrypto crypto;
     private final AtomicBoolean running = new AtomicBoolean();
     private final ExecutorService executor = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "backup-runner");
@@ -50,7 +52,19 @@ public final class BackupService implements AutoCloseable {
     }
 
     BackupService(BackupSettings settings, DumpExecutor dumper, BackupStore store, BackupLock lock, BackupNotifier notifier) {
+        this(settings, dumper, store, lock, notifier, false);
+    }
+
+    BackupService(BackupSettings settings, DumpExecutor dumper, BackupStore store, BackupLock lock,
+                  BackupNotifier notifier, boolean catchUpEnabled) {
+        this(settings, dumper, store, lock, notifier, catchUpEnabled, null);
+    }
+
+    BackupService(BackupSettings settings, DumpExecutor dumper, BackupStore store, BackupLock lock,
+                  BackupNotifier notifier, boolean catchUpEnabled, BackupCrypto crypto) {
         this.settings = settings; this.dumper = dumper; this.store = store; this.lock = lock; this.notifier = notifier;
+        this.catchUpEnabled = catchUpEnabled;
+        this.crypto = crypto;
     }
 
     public record Result(String status, Instant startedAt, Instant completedAt, long durationMillis,
@@ -59,9 +73,12 @@ public final class BackupService implements AutoCloseable {
     public Result latest() { return latest; }
 
     Instant lastSuccessfulBackup() {
+        if (!Files.isDirectory(settings.directory())) return null;
         try (var files = Files.list(settings.directory())) {
             return files.map(p -> p.getFileName().toString()).filter(BackupService::isBackupName)
-                    .max(Comparator.naturalOrder()).map(name -> Instant.from(TIME.parse(name.substring(5, 21)))).orElse(null);
+                    .map(name -> Instant.from(TIME.parse(name.substring(5, 21))))
+                    .filter(time -> !time.isAfter(Instant.now().plus(Duration.ofMinutes(5))))
+                    .max(Comparator.naturalOrder()).orElse(null);
         } catch (IOException | RuntimeException error) {
             log.warn("Could not read the last successful backup time: {}", error.getClass().getSimpleName());
             return null;
@@ -74,10 +91,13 @@ public final class BackupService implements AutoCloseable {
     }
 
     @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
-    public void recoverOnStartup() {
+    public void recoverOnStartup() { maintenance(); }
+
+    public void maintenance() {
         if (!running.compareAndSet(false, true)) return;
         try {
             executor.execute(() -> {
+                if (catchUpEnabled) { execute(Instant.now(), null, null, true); return; }
                 try (AutoCloseable acquired = lock.tryAcquire()) {
                     if (acquired != null) recoverPending();
                 } catch (Exception error) {
@@ -158,11 +178,16 @@ public final class BackupService implements AutoCloseable {
         return java.util.HexFormat.of().formatHex(digest) + ".request";
     }
 
-    private static String newName(Instant start) {
-        return "baba-" + TIME.format(start) + "-" + UUID.randomUUID().toString().replace("-", "") + ".sql.gz";
+    private String newName(Instant start) {
+        return "baba-" + TIME.format(start) + "-" + UUID.randomUUID().toString().replace("-", "")
+                + (crypto == null ? ".sql.gz" : BackupCrypto.SUFFIX);
     }
 
     private Result execute(Instant start, String requestedName, Path requestRecord) {
+        return execute(start, requestedName, requestRecord, false);
+    }
+
+    private Result execute(Instant start, String requestedName, Path requestRecord, boolean onlyIfOverdue) {
         Path pending = null;
         long size = 0;
         String key = null;
@@ -172,8 +197,6 @@ public final class BackupService implements AutoCloseable {
                 removeRequestRecord(requestRecord);
                 return result("BUSY", start, 0, null, null, "Backup already running");
             }
-            latest = new Result("RUNNING", start, null, 0, 0, null, null, null);
-            log.info("Backup started at {}", start);
             stage = "creation";
             Files.createDirectories(settings.directory());
             MysqlDump.privatePermissions(settings.directory());
@@ -181,6 +204,13 @@ public final class BackupService implements AutoCloseable {
             Files.createDirectories(pendingDir);
             MysqlDump.privatePermissions(pendingDir);
             recoverPending();
+            if (onlyIfOverdue) {
+                if (hasPendingBackup()) return null;
+                Instant last = lastSuccessfulBackup();
+                if (last != null && !last.isBefore(Instant.now().minus(Duration.ofHours(26)))) return null;
+            }
+            latest = new Result("RUNNING", start, null, 0, 0, null, null, null);
+            log.info("Backup started at {}", start);
             String name = requestedName == null ? newName(start) : requestedName;
             pending = pendingDir.resolve(name);
             BackupResult dumped = dumper.execute(pending);
@@ -239,7 +269,10 @@ public final class BackupService implements AutoCloseable {
                 String name = file.getFileName().toString();
                 try {
                     long size = Files.size(file);
-                    if (size <= 0 || !validGzip(file)) continue;
+                    if (size <= 0 || !validBackup(file)) {
+                        log.warn("Pending backup failed integrity validation and needs manual review: {}", name);
+                        continue;
+                    }
                     String digest = checksum(file);
                     String key = PREFIX + name;
                     boolean recovered;
@@ -282,6 +315,18 @@ public final class BackupService implements AutoCloseable {
         }
     }
 
+    private boolean hasPendingBackup() {
+        Path pendingDir = settings.directory().resolve("pending");
+        try (var files = Files.list(pendingDir)) {
+            return files.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
+                    .filter(p -> isBackupName(p.getFileName().toString()))
+                    .anyMatch(this::validBackup);
+        } catch (IOException error) {
+            log.warn("Could not inspect pending backups: {}", error.getClass().getSimpleName());
+            return true; // Never create more dumps while pending state is unknown.
+        }
+    }
+
     private void inspectOrphans() {
         List<String> orphans = store.unverifiedKeys();
         inspectedOrphans.retainAll(orphans);
@@ -289,7 +334,7 @@ public final class BackupService implements AutoCloseable {
             if (!inspectedOrphans.add(orphan)) continue;
             try {
                 var inspected = store.inspectOrphan(orphan);
-                log.warn("Unverified cloud backup passed gzip inspection but needs manual review: {} sizeBytes={} sha256={}",
+                log.warn("Unverified cloud backup passed integrity inspection but needs manual review: {} sizeBytes={} sha256={}",
                         orphan, inspected.sizeBytes(), inspected.sha256());
             } catch (Exception error) {
                 log.warn("Unverified cloud backup failed inspection and needs manual review: {} error={}",
@@ -298,13 +343,21 @@ public final class BackupService implements AutoCloseable {
         }
     }
 
-    private static boolean validGzip(Path file) {
-        try (var gzip = new java.util.zip.GZIPInputStream(Files.newInputStream(file))) {
+    private boolean validBackup(Path file) {
+        try (var input = Files.newInputStream(file);
+             var plain = file.getFileName().toString().endsWith(BackupCrypto.SUFFIX)
+                     ? requireCrypto().decrypt(input) : input;
+             var gzip = new java.util.zip.GZIPInputStream(plain)) {
             byte[] buffer = new byte[1024 * 1024];
             long bytes = 0;
             for (int n; (n = gzip.read(buffer)) != -1;) bytes += n;
             return bytes > 0;
         } catch (IOException error) { return false; }
+    }
+
+    private BackupCrypto requireCrypto() {
+        if (crypto == null) throw new IllegalStateException("Encrypted backup key is unavailable");
+        return crypto;
     }
 
     private static String checksum(Path file) throws Exception {

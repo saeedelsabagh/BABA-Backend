@@ -93,7 +93,7 @@ public final class TelegramNotifier implements BackupNotifier, AutoCloseable {
             if (notice.hint() != null) text.append("\nالسبب المحتمل: ").append(notice.hint());
             if (notice.errorType() != null) text.append("\nنوع الخطأ: ").append(notice.errorType());
             if ("PARTIAL".equals(notice.status())) {
-                text.append("\n\nالنسخة محفوظة على السيرفر، وهتتعاد محاولة رفعها تلقائياً في الـ backup الجاي (لحد 7 أيام).");
+                text.append("\n\nالنسخة محفوظة على السيرفر، وهتتعاد محاولة رفعها تلقائياً خلال ساعة تقريباً.");
             } else {
                 text.append("\n\nالتفاصيل في الـ log على السيرفر (ابحث عن: Backup failed at stage).");
             }

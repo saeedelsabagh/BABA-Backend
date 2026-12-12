@@ -58,12 +58,17 @@ final class MysqlDump implements DumpExecutor {
 
     private final BackupSettings settings;
     private final long minFreeSpace;
+    private final BackupCrypto crypto;
 
     MysqlDump(BackupSettings settings) {
         this(settings, DEFAULT_MIN_FREE_SPACE);
     }
 
     MysqlDump(BackupSettings settings, long minFreeSpaceBytes) {
+        this(settings, minFreeSpaceBytes, null);
+    }
+
+    MysqlDump(BackupSettings settings, long minFreeSpaceBytes, BackupCrypto crypto) {
 
         if (settings == null) {
             throw new IllegalArgumentException("settings must not be null");
@@ -81,6 +86,7 @@ final class MysqlDump implements DumpExecutor {
         }
         this.settings = settings;
         this.minFreeSpace = minFreeSpaceBytes;
+        this.crypto = crypto;
     }
 
     @Override
@@ -148,6 +154,7 @@ final class MysqlDump implements DumpExecutor {
                     "--triggers",
                     "--events",
                     "--hex-blob",
+                    "--skip-extended-insert",
                     "--no-tablespaces",
                     "--default-character-set=utf8mb4",
 
@@ -175,9 +182,9 @@ final class MysqlDump implements DumpExecutor {
 
             Thread writer = new Thread(() -> {
                 try (InputStream input = process.getInputStream();
-                     GZIPOutputStream gzip = new GZIPOutputStream(
-                             Files.newOutputStream(tempFile)
-                     )) {
+                     GZIPOutputStream gzip = new GZIPOutputStream(crypto == null
+                             ? Files.newOutputStream(tempFile)
+                             : crypto.encrypt(Files.newOutputStream(tempFile)))) {
 
                     byte[] buffer = new byte[65536];
                     int count;
@@ -479,13 +486,14 @@ final class MysqlDump implements DumpExecutor {
         }
     }
 
-    private static void validateGzip(Path file, long expectedBytes)
+    private void validateGzip(Path file, long expectedBytes)
             throws IOException {
 
         long actualBytes = 0;
 
         try (GZIPInputStream gzip =
-                     new GZIPInputStream(Files.newInputStream(file))) {
+                     new GZIPInputStream(crypto == null ? Files.newInputStream(file)
+                             : crypto.decrypt(Files.newInputStream(file)))) {
 
             byte[] buffer = new byte[65536];
             int count;

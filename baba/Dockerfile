@@ -11,7 +11,11 @@ RUN mvn -B -ntp clean package \
          echo >&2 "Expected exactly one built JAR in target/, found $#"; \
          exit 1; \
        fi \
-    && cp "$1" /build/app.jar
+    && cp "$1" /build/app.jar \
+    && jar --create --file /build/backup-crypto.jar \
+         -C target/classes com/baba/backup/BackupCrypto.class \
+         -C target/classes 'com/baba/backup/BackupCrypto$EncryptingOutput.class' \
+         -C target/classes 'com/baba/backup/BackupCrypto$DecryptingInput.class'
 
 FROM eclipse-temurin:17-jre-noble
 RUN apt-get update \
@@ -23,6 +27,7 @@ RUN groupadd --gid 10001 baba \
     && mkdir -p /app/uploads/transactions /app/backups \
     && chown -R 10001:10001 /app
 COPY --from=build --chown=10001:10001 /build/app.jar /app/app.jar
+COPY --from=build --chown=10001:10001 /build/backup-crypto.jar /app/backup-crypto.jar
 USER 10001:10001
 ENV MYSQLDUMP_PATH=/usr/bin/mysqldump
 EXPOSE 8081

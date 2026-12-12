@@ -34,6 +34,15 @@ class BackupServiceTest {
         return new BackupResult(output, Files.size(output), sha256, Duration.ZERO);
     }
 
+    private static BackupResult encryptedDump(Path output, BackupCrypto crypto) throws Exception {
+        try (GZIPOutputStream gzip = new GZIPOutputStream(crypto.encrypt(Files.newOutputStream(output)))) {
+            gzip.write("CREATE TABLE sample (id INT);\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        String sha256 = java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(output)));
+        return new BackupResult(output, Files.size(output), sha256, Duration.ZERO);
+    }
+
     private static String name(int day) {
         return "baba-202601" + String.format("%02d", day) + "T030000Z-00000000000000000000000000000000.sql.gz";
     }
@@ -45,7 +54,9 @@ class BackupServiceTest {
         boolean failList;
         long newestSize;
         boolean recoverPending;
+        final java.util.concurrent.atomic.AtomicInteger uploadCalls = new java.util.concurrent.atomic.AtomicInteger();
         @Override public void uploadAndVerify(String key, Path file, long size, String sha256) {
+            uploadCalls.incrementAndGet();
             if (failUpload) throw new IllegalStateException("R2 unavailable");
             assertTrue(size > 0);
             assertTrue(Files.isRegularFile(file));
@@ -223,6 +234,88 @@ class BackupServiceTest {
             return dump(path);
         }, store, () -> () -> {})) {
             assertEquals("SUCCESS", restarted.start("admin:fixed-request-key").status());
+            assertEquals(1, dumps.get());
+        }
+    }
+
+    @Test void startupCatchesUpOnlyWhenLastBackupIsOlderThan26Hours() throws Exception {
+        BackupSettings settings = settings(7);
+        Files.createDirectories(settings.directory());
+        Files.writeString(settings.directory().resolve(name(1)), "old");
+        var dumps = new java.util.concurrent.atomic.AtomicInteger();
+        try (BackupService service = new BackupService(settings, path -> {
+            dumps.incrementAndGet();
+            return dump(path);
+        }, new FakeStore(), () -> () -> {}, BackupNotifier.NONE, true)) {
+            service.recoverOnStartup();
+            for (int i = 0; i < 200 && dumps.get() == 0; i++) Thread.sleep(20);
+            assertEquals(1, dumps.get());
+            for (int i = 0; i < 200 && (service.latest() == null || !"SUCCESS".equals(service.latest().status())); i++)
+                Thread.sleep(20);
+            assertEquals("SUCCESS", service.latest().status());
+            service.maintenance();
+            Thread.sleep(100);
+            assertEquals(1, dumps.get());
+        }
+    }
+
+    @Test void encryptedBackupUsesNewNameAndRecoversPendingWithSameKey() throws Exception {
+        BackupSettings settings = settings(7);
+        var crypto = new BackupCrypto(java.util.Base64.getEncoder().encodeToString(new byte[32]));
+        FakeStore store = new FakeStore();
+        try (BackupService service = new BackupService(settings, path -> encryptedDump(path, crypto),
+                store, () -> () -> {}, BackupNotifier.NONE, false, crypto)) {
+            var result = service.run();
+            assertEquals("SUCCESS", result.status());
+            assertTrue(result.localFile().endsWith(BackupCrypto.SUFFIX));
+            Path completed = Path.of(result.localFile());
+            try (var gzip = new GZIPInputStream(crypto.decrypt(Files.newInputStream(completed)))) {
+                assertTrue(new String(gzip.readAllBytes()).contains("CREATE TABLE"));
+            }
+            Path pending = settings.directory().resolve("pending").resolve(completed.getFileName());
+            Files.move(completed, pending);
+            store.recoverPending = true;
+            service.maintenance();
+            for (int i = 0; i < 200 && !Files.exists(completed); i++) Thread.sleep(20);
+            assertTrue(Files.exists(completed));
+            assertFalse(Files.exists(pending));
+        }
+    }
+
+    @Test void hourlyMaintenanceRetriesPendingUploadWithoutCreatingFreshDump() throws Exception {
+        BackupSettings settings = settings(7);
+        Path pending = settings.directory().resolve("pending");
+        Files.createDirectories(pending);
+        String recent = "baba-" + java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
+                .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.now())
+                + "-00000000000000000000000000000000.sql.gz";
+        dump(pending.resolve(recent));
+        FakeStore store = new FakeStore();
+        store.recoverPending = true;
+        try (BackupService service = new BackupService(settings, path -> {
+            fail("A recovered recent backup must prevent a second dump");
+            return null;
+        }, store, () -> () -> {}, BackupNotifier.NONE, true)) {
+            service.maintenance();
+            for (int i = 0; i < 200 && !Files.exists(settings.directory().resolve(recent)); i++) Thread.sleep(20);
+            assertTrue(Files.exists(settings.directory().resolve(recent)));
+            assertFalse(Files.exists(pending.resolve(recent)));
+        }
+    }
+
+    @Test void repeatedR2FailureDoesNotCreateASecondPendingDump() throws Exception {
+        BackupSettings settings = settings(7);
+        FakeStore store = new FakeStore();
+        store.failUpload = true;
+        var dumps = new java.util.concurrent.atomic.AtomicInteger();
+        try (BackupService service = new BackupService(settings, path -> {
+            dumps.incrementAndGet();
+            return dump(path);
+        }, store, () -> () -> {}, BackupNotifier.NONE, true)) {
+            assertEquals("PARTIAL", service.run().status());
+            service.maintenance();
+            for (int i = 0; i < 200 && store.uploadCalls.get() < 2; i++) Thread.sleep(20);
+            assertTrue(store.uploadCalls.get() >= 2);
             assertEquals(1, dumps.get());
         }
     }

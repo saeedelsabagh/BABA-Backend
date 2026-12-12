@@ -40,6 +40,19 @@ class MysqlDumpTest {
         assertThrows(IOException.class, () -> new MysqlDump(settings).create(temp.resolve("empty.sql.gz")));
     }
 
+    @Test void encryptedDumpContainsNoReadableSqlAndRestoresThroughKey() throws Exception {
+        boolean windows = System.getProperty("os.name").toLowerCase().contains("win");
+        var settings = settings(windows ? "echo CREATE TABLE demo (id INT);\r\n"
+                : "printf 'CREATE TABLE demo (id INT);\\n'\n");
+        var crypto = new BackupCrypto(java.util.Base64.getEncoder().encodeToString(new byte[32]));
+        Path output = temp.resolve("good.sql.gz.enc");
+        new MysqlDump(settings, 0, crypto).create(output);
+        assertFalse(new String(Files.readAllBytes(output), StandardCharsets.ISO_8859_1).contains("CREATE TABLE"));
+        try (var gzip = new GZIPInputStream(crypto.decrypt(Files.newInputStream(output)))) {
+            assertTrue(new String(gzip.readAllBytes(), StandardCharsets.UTF_8).contains("CREATE TABLE demo"));
+        }
+    }
+
     @Test void nonzeroExitFailsEvenWithSqlOutput() throws Exception {
         boolean windows = System.getProperty("os.name").toLowerCase().contains("win");
         var settings = settings(windows ? "echo SELECT 1;\r\nexit /b 2\r\n" : "printf 'SELECT 1;\\n'\nexit 2\n");

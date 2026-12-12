@@ -80,7 +80,8 @@ class BackupManagementController {
         var entry = catalog.find(name);
         devices.startStream(device, name, token);
         response.setStatus(200);
-        response.setContentType(MediaType.parseMediaType("application/gzip").toString());
+        response.setContentType(name.endsWith(BackupCrypto.SUFFIX)
+                ? MediaType.APPLICATION_OCTET_STREAM_VALUE : "application/gzip");
         response.setContentLengthLong(entry.sizeBytes());
         response.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
         response.setHeader("X-Content-Type-Options", "nosniff");

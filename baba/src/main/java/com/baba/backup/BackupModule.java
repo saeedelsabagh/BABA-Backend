@@ -24,6 +24,11 @@ import java.time.ZoneId;
 @EnableScheduling
 @ConditionalOnProperty(name = "app.backup.enabled", havingValue = "true")
 public class BackupModule {
+    @Bean BackupCrypto backupCrypto(@Value("${BABA_BACKUP_AES_KEY:}") String key) {
+        if (key.isBlank()) throw new IllegalArgumentException("Set BABA_BACKUP_AES_KEY before enabling backups");
+        return new BackupCrypto(key);
+    }
+
     @Bean
     BackupSettings backupSettings(
             @Value("${app.backup.directory:backups}") String directory,
@@ -60,7 +65,9 @@ public class BackupModule {
                         .chunkedEncodingEnabled(false).build()).build();
     }
 
-    @Bean BackupStore backupStore(S3Client s3, BackupSettings settings) { return new R2BackupStore(s3, settings.bucket(), settings.directory()); }
+    @Bean BackupStore backupStore(S3Client s3, BackupSettings settings, BackupCrypto crypto) {
+        return new R2BackupStore(s3, settings.bucket(), settings.directory(), crypto);
+    }
     @Bean BackupLock backupLock(DataSource dataSource) { return new MysqlBackupLock(dataSource); }
     @Bean BackupNotifier backupNotifier(
             @Value("${app.backup.telegram.enabled:false}") boolean enabled,
@@ -73,8 +80,11 @@ public class BackupModule {
     }
 
     @Bean BackupService backupService(BackupSettings settings, BackupStore store, BackupLock lock, BackupNotifier notifier,
-            @Value("${app.backup.min-free-space-mb:500}") long minFreeSpaceMb) {
-        return new BackupService(settings, new MysqlDump(settings, minFreeSpaceMb * 1024L * 1024L), store, lock, notifier);
+            BackupCrypto crypto,
+            @Value("${app.backup.min-free-space-mb:500}") long minFreeSpaceMb,
+            @Value("${app.backup.schedule-enabled:false}") boolean scheduleEnabled) {
+        return new BackupService(settings, new MysqlDump(settings, minFreeSpaceMb * 1024L * 1024L, crypto),
+                store, lock, notifier, scheduleEnabled, crypto);
     }
 
     @Bean
