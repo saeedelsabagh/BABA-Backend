@@ -111,9 +111,8 @@ public final class BackupDeviceService {
         } catch (DuplicateKeyException duplicate) {
             int renewed = jdbc.update("UPDATE backup_downloads SET claim_token=?,claimed_at=CURRENT_TIMESTAMP(6),download_started_at=NULL,served_at=NULL,size_bytes=?,sha256=? "
                             + "WHERE device_id=? AND backup_name=? AND status='IN_PROGRESS' "
-                            + "AND served_at IS NULL AND claimed_at < ?",
-                    token, entry.sizeBytes(), digest, device.id(), name,
-                    java.sql.Timestamp.from(java.time.Instant.now().minus(java.time.Duration.ofHours(24))));
+                            + "AND served_at IS NULL AND claimed_at < TIMESTAMPADD(HOUR, -24, CURRENT_TIMESTAMP(6))",
+                    token, entry.sizeBytes(), digest, device.id(), name);
             if (renewed == 1) return new Claim(token, entry.sizeBytes(), digest);
             var existing = jdbc.query("SELECT claim_token,size_bytes,sha256 FROM backup_downloads "
                             + "WHERE device_id=? AND backup_name=? AND status='IN_PROGRESS'",

@@ -14,6 +14,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -162,15 +163,28 @@ final class R2BackupStore implements BackupStore {
         }
     }
 
-    private void verifyMarkedObject(String key, long size, String sha256) {
+    private void verifyMarkedObject(String key, long size, String sha256, String markerEtag) {
         var head = s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build());
         if (head.contentLength() != size) throw new IllegalStateException("Cloud backup size verification failed");
-        String etag = head.eTag();
+        String etag = normalizeEtag(head.eTag());
+        if (etag != null && etag.equals(markerEtag)) return;
         String fingerprint = etag == null ? null : etag + ":" + size + ":" + sha256;
         if (fingerprint == null || !fingerprint.equals(verifiedEtags.get(key))) {
             verifyContent(key, size, sha256);
             if (fingerprint != null) verifiedEtags.put(key, fingerprint);
         }
+        if (etag != null) {
+            try { markVerified(key, size, sha256); }
+            catch (RuntimeException error) {
+                log.warn("Could not refresh verification marker for {}: {}", key, error.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private static String normalizeEtag(String etag) {
+        if (etag == null) return null;
+        String value = etag.replace("\"", "").strip();
+        return value.matches("[0-9a-zA-Z-]{1,128}") ? value : null;
     }
 
     @Override public boolean recover(String key, Path file, long size, String sha256) {
@@ -238,8 +252,13 @@ final class R2BackupStore implements BackupStore {
 
     private void markVerified(String key, long size, String sha256) {
         String marker = markerKey(key);
+        String etag = normalizeEtag(s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build()).eTag());
+        Map<String, String> markerMetadata = new HashMap<>();
+        markerMetadata.put("size", Long.toString(size));
+        markerMetadata.put("sha256", sha256);
+        if (etag != null) markerMetadata.put("etag", etag);
         s3.putObject(PutObjectRequest.builder().bucket(bucket).key(marker)
-                .metadata(Map.of("size", Long.toString(size), "sha256", sha256)).build(), RequestBody.fromString("verified"));
+                .metadata(markerMetadata).build(), RequestBody.fromString("verified"));
         Map<String, String> metadata = s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(marker)
                 .build()).metadata();
         if (!Long.toString(size).equals(metadata.get("size")) || !sha256.equals(metadata.get("sha256")))
@@ -266,7 +285,7 @@ final class R2BackupStore implements BackupStore {
                 long expected = Long.parseLong(value);
                 if (expected <= 0 || !String.valueOf(metadata.get("sha256")).matches("[0-9a-f]{64}"))
                     throw new IllegalStateException("Invalid backup marker");
-                verifyMarkedObject(key, expected, metadata.get("sha256"));
+                verifyMarkedObject(key, expected, metadata.get("sha256"), metadata.get("etag"));
                 marked.add(key);
                 verified.add(key);
             } catch (S3Exception error) {
@@ -291,7 +310,9 @@ final class R2BackupStore implements BackupStore {
                         markVerified(key, object.size(), digest);
                         verified.add(key);
                     }
-                } catch (IOException error) { throw new UncheckedIOException(error); }
+                } catch (IOException | RuntimeException error) {
+                    log.warn("Skipping unverified cloud backup {}: {}", name, error.getClass().getSimpleName());
+                }
             }
         }
         return verified;

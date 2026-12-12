@@ -1,0 +1,10 @@
+@echo off
+set BUCKET=YOUR_BUCKET_NAME
+set DEST=D:\baba-backups
+set REMOTE=r2
+
+if not exist "%DEST%" mkdir "%DEST%"
+
+rclone copy "%REMOTE%:%BUCKET%/backups/full" "%DEST%" --ignore-existing --include "baba-*.sql.gz" --retries 3 --log-file "%DEST%\pull.log" --log-level INFO
+
+exit /b %ERRORLEVEL%

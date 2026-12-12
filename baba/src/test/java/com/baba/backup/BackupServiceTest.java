@@ -177,7 +177,8 @@ class BackupServiceTest {
         Files.setLastModifiedTime(old, java.nio.file.attribute.FileTime.from(
                 java.time.Instant.now().minus(java.time.Duration.ofDays(10))));
         FakeStore store = new FakeStore();
-        assertEquals("SUCCESS", new BackupService(settings, BackupServiceTest::dump, store, () -> () -> {}).run().status());
+        store.failUpload = true;
+        assertEquals("PARTIAL", new BackupService(settings, BackupServiceTest::dump, store, () -> () -> {}).run().status());
         assertTrue(Files.exists(old));
     }
 

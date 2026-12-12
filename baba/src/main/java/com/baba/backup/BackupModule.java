@@ -2,6 +2,7 @@ package com.baba.backup;
 
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,6 +18,7 @@ import software.amazon.awssdk.services.s3.S3Configuration;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.ZoneId;
 
 @Configuration
 @EnableScheduling
@@ -60,8 +62,25 @@ public class BackupModule {
 
     @Bean BackupStore backupStore(S3Client s3, BackupSettings settings) { return new R2BackupStore(s3, settings.bucket(), settings.directory()); }
     @Bean BackupLock backupLock(DataSource dataSource) { return new MysqlBackupLock(dataSource); }
-    @Bean BackupService backupService(BackupSettings settings, BackupStore store, BackupLock lock,
+    @Bean BackupNotifier backupNotifier(
+            @Value("${app.backup.telegram.enabled:false}") boolean enabled,
+            @Value("${TELEGRAM_BOT_TOKEN:}") String token,
+            @Value("${TELEGRAM_CHAT_ID:}") String chatId,
+            @Value("${app.backup.telegram.label:BABA}") String label,
+            @Value("${app.backup.telegram.notify-success:true}") boolean notifySuccess,
+            @Value("${app.backup.zone:Africa/Cairo}") String zone) {
+        return enabled ? TelegramNotifier.create(token, chatId, label, notifySuccess, ZoneId.of(zone)) : BackupNotifier.NONE;
+    }
+
+    @Bean BackupService backupService(BackupSettings settings, BackupStore store, BackupLock lock, BackupNotifier notifier,
             @Value("${app.backup.min-free-space-mb:500}") long minFreeSpaceMb) {
-        return new BackupService(settings, new MysqlDump(settings, minFreeSpaceMb * 1024L * 1024L), store, lock);
+        return new BackupService(settings, new MysqlDump(settings, minFreeSpaceMb * 1024L * 1024L), store, lock, notifier);
+    }
+
+    @Bean
+    @ConditionalOnExpression("${app.backup.schedule-enabled:false} and ${app.backup.telegram.enabled:false}")
+    BackupWatchdog backupWatchdog(BackupService service, BackupNotifier notifier,
+            @Value("${app.backup.telegram.stale-after-hours:26}") long staleAfterHours) {
+        return new BackupWatchdog(service, notifier, Duration.ofHours(staleAfterHours));
     }
 }
