@@ -45,7 +45,7 @@ started=1
 
 ready=0
 for attempt in {1..60}; do
-  if docker exec "$name" mysql -uroot -N -e 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+  if docker exec "$name" mysql -uroot -N -D baba_restore_test -e 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
   sleep 2
 done
 (( ready )) || { result='RESTORE_FAIL: temporary MySQL did not start'; exit 1; }
