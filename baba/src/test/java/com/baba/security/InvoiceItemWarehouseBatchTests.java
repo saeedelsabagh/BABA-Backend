@@ -82,9 +82,9 @@ class InvoiceItemWarehouseBatchTests {
                 find(page, sale.getId()).getItems().stream().map(InvoiceItemDTO::getId).toList());
         assertEquals(1, find(page, purchase.getId()).getItems().size());
         assertEquals(purchase.getId(), invoices.getInvoicePage("", null, null, null, false, false,
-                null, null, null, 0, 1).content().getFirst().getId());
+                null, null, null, 0, 1).content().get(0).getId());
         assertEquals(sale.getId(), invoices.getInvoicePage("", null, null, null, false, false,
-                null, null, null, 1, 1).content().getFirst().getId());
+                null, null, null, 1, 1).content().get(0).getId());
         em.clear(); statistics.clear();
         var all = invoices.getAllInvoices();
         assertTrue(statistics.getPrepareStatementCount() <= 5, "invoice list must batch warehouse lookup");
@@ -93,7 +93,7 @@ class InvoiceItemWarehouseBatchTests {
         var customerInvoices = invoices.getCustomerInvoices(customer.getId());
         assertTrue(statistics.getPrepareStatementCount() <= 5,
                 "customer invoices must batch warehouse lookup: " + statistics.getPrepareStatementCount());
-        assertEquals(third.getId(), warehouse(customerInvoices.getFirst(), saleItem));
+        assertEquals(third.getId(), warehouse(customerInvoices.get(0), saleItem));
     }
 
     private Warehouse warehouse(String name) {

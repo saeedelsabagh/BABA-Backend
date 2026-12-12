@@ -54,7 +54,7 @@ class CustomerLedgerPagingTests {
 
         List<CustomerLedgerService.Entry> full = ledger.forCustomer(customer.getId());
         assertEquals(5, full.size());
-        assertEquals(0, full.getLast().balance().compareTo(new BigDecimal("35")));
+        assertEquals(0, full.get(full.size() - 1).balance().compareTo(new BigDecimal("35")));
         for (String keyword : List.of("", "ledger", "receipt note", "cafe", "café", "T08:30",
                 "T08:30:00", "T08:30:00.123", "T08:30:00.123000",
                 time.toLocalDate().toString(), "missing")) {
@@ -69,7 +69,7 @@ class CustomerLedgerPagingTests {
                 var actual = ledger.forCustomerPage(customer.getId(), page, 2, keyword);
                 assertEquals(matches.size(), actual.totalElements(), keyword);
                 assertEquals(start > 0, actual.hasNext(), keyword);
-                assertEquals(0, actual.currentBalance().compareTo(full.getLast().balance()), keyword);
+                assertEquals(0, actual.currentBalance().compareTo(full.get(full.size() - 1).balance()), keyword);
                 assertEquals(end - start, actual.content().size(), keyword);
                 for (int index = 0; index < end - start; index++) {
                     var expected = matches.get(start + index);

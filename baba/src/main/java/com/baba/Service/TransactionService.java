@@ -144,7 +144,7 @@ public class TransactionService {
         LocalDateTime from = fromDate == null ? null : fromDate.atStartOfDay();
         LocalDateTime toExclusive = toDate == null ? null : toDate.plusDays(1).atStartOfDay();
         Object[] row = transactionRepository.summarizeCustomerTransactions(customerId, from, toExclusive,
-                TransactionType.incomingTypes(), TransactionType.outgoingTypes()).getFirst();
+                TransactionType.incomingTypes(), TransactionType.outgoingTypes()).get(0);
         return new CustomerTransactionSummary(((Number) row[0]).longValue(),
                 (BigDecimal) row[1], (BigDecimal) row[2]);
     }

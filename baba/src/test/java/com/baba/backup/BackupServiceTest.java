@@ -145,7 +145,8 @@ class BackupServiceTest {
             assertTrue(release.await(5, TimeUnit.SECONDS));
             return dump(path);
         }, new FakeStore(), () -> () -> {});
-        Thread first = Thread.ofVirtual().start(service::run);
+        Thread first = new Thread(service::run);
+        first.start();
         assertTrue(entered.await(5, TimeUnit.SECONDS));
         assertEquals("RUNNING", service.latest().status());
         assertEquals("BUSY", service.run().status());

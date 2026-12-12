@@ -1,4 +1,4 @@
-FROM maven:3.10.0-eclipse-temurin-21-noble AS build
+FROM maven:3.10.0-eclipse-temurin-17-noble AS build
 WORKDIR /build
 COPY pom.xml ./
 COPY src ./src
@@ -13,9 +13,9 @@ RUN mvn -B -ntp clean package \
        fi \
     && cp "$1" /build/app.jar
 
-FROM eclipse-temurin:21-jre-noble
+FROM eclipse-temurin:17-jre-noble
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends mysql-client passwd \
+    && apt-get install -y --no-install-recommends curl mysql-client passwd \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 RUN groupadd --gid 10001 baba \
