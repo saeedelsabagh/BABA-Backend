@@ -300,19 +300,24 @@ public class ProductService {
     }
 
     public BigDecimal getPurchasePriceForCustomer(Customer customer, Product product) {
-        return customerPriceRepository.findByCustomerIdAndProductId(customer.getId(), product.getId())
+        BigDecimal price = customerPriceRepository.findByCustomerIdAndProductId(customer.getId(), product.getId())
                 .map(CustomerPrice::getPrice)
                 .orElse(product.getPurchasePrice());
+        if (price == null || price.signum() < 0) {
+            throw new BusinessRuleException(
+                    "No purchase price configured for this product"
+            );
+        }
+        return price;
     }
 
     public Product convertToEntity(ProductDTO dto) {
-        if (dto == null || dto.getName() == null || dto.getName().isBlank()
-                || dto.getPurchasePrice() == null) {
+        if (dto == null || dto.getName() == null || dto.getName().isBlank()) {
             throw new BusinessRuleException(
-                    "Product name and purchase price are required"
+                    "Product name is required"
             );
         }
-        if (dto.getPurchasePrice().signum() < 0
+        if ((dto.getPurchasePrice() != null && dto.getPurchasePrice().signum() < 0)
                 || (dto.getWholesalePrice() != null && dto.getWholesalePrice().signum() < 0)) {
             throw new BusinessRuleException("Product prices cannot be negative");
         }
@@ -324,7 +329,7 @@ public class ProductService {
         product.setUnit(dto.getUnit() == null || dto.getUnit().isBlank()
                 ? "قطعة"
                 : dto.getUnit().trim());
-        product.setCostPrice(dto.getPurchasePrice());
+        product.setCostPrice(dto.getPurchasePrice() == null ? BigDecimal.ZERO : dto.getPurchasePrice());
         product.setPurchasePrice(dto.getPurchasePrice());
         product.setWholesalePrice(dto.getWholesalePrice());
         return product;
@@ -424,11 +429,18 @@ public class ProductService {
     }
 
     private void rejectDuplicateName(String name, Long currentId) {
-        String compactName = name.replaceAll("(?U)\\s+", "");
-        if (productRepository.findByNameWithoutSpaces(compactName).stream()
-                .anyMatch(product -> product.getName().replaceAll("(?U)\\s+", "").equals(compactName)
+        // Duplicate only on a 100% name match: trim and collapse repeated
+        // spaces, but keep every letter and digit (and where spaces fall),
+        // so names differing in any number are different products.
+        String normalizedName = normalizeProductName(name);
+        if (productRepository.findAll().stream()
+                .anyMatch(product -> normalizeProductName(product.getName()).equals(normalizedName)
                         && !product.getId().equals(currentId))) {
             throw new DuplicateResourceException("Another product already uses this name");
         }
+    }
+
+    private String normalizeProductName(String name) {
+        return name == null ? "" : name.strip().replaceAll("(?U)\\s+", " ");
     }
 }

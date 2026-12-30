@@ -49,7 +49,7 @@ public class WarehouseProductCreationService {
                 || (request.description() != null && request.description().length() > 255)
                 || request.quantity() == null || request.quantity().signum() < 0
                 || (request.lowStockThreshold() != null && request.lowStockThreshold().signum() < 0)
-                || request.purchasePrice() == null || request.purchasePrice().signum() < 0
+                || (request.purchasePrice() != null && request.purchasePrice().signum() < 0)
                 || (request.wholesalePrice() != null && request.wholesalePrice().signum() < 0)
                 || request.retailPrice() == null || request.retailPrice().signum() < 0) {
             throw new BusinessRuleException("Product, non-negative quantity, and non-negative prices are required");
@@ -86,7 +86,7 @@ public class WarehouseProductCreationService {
                 || (request.description() != null && request.description().length() > 255)
                 || request.quantity() == null || request.quantity().signum() < 0 || request.version() == null
                 || (request.lowStockThreshold() != null && request.lowStockThreshold().signum() < 0)
-                || request.purchasePrice() == null || request.purchasePrice().signum() < 0
+                || (request.purchasePrice() != null && request.purchasePrice().signum() < 0)
                 || (request.wholesalePrice() != null && request.wholesalePrice().signum() < 0)
                 || request.retailPrice() == null || request.retailPrice().signum() < 0) {
             throw new BusinessRuleException("Product, non-negative quantity, and non-negative prices are required");

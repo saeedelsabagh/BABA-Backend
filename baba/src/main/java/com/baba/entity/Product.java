@@ -27,8 +27,8 @@ public class Product {
     @Column(nullable = false)
     private boolean active = true;
 
-    @Column(nullable = false, precision = 12, scale = 2)
-    private BigDecimal purchasePrice = BigDecimal.ZERO;
+    @Column(name = "purchase_price", precision = 12, scale = 2)
+    private BigDecimal purchasePrice;
 
     @Column(name = "cost_price", nullable = false, precision = 12, scale = 2)
     private BigDecimal costPrice = BigDecimal.ZERO;

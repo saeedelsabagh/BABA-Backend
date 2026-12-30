@@ -24,7 +24,7 @@ class AccountingJourneyTests {
  @Autowired ProductService products;
  @Autowired WarehouseProductCreationService warehouseProducts;
  private static void amount(Object actual,String expected){assertEquals(0,new BigDecimal(expected).compareTo(new BigDecimal(actual.toString())),"wrong amount");}
- @Test void productNamesIgnoreSpacesButPreserveCaseAndUpdatesExcludeTheCurrentProduct(){
+ @Test void productNamesMustMatchExactlyAndUpdatesExcludeTheCurrentProduct(){
   String name="Exact Product "+System.nanoTime();
   ProductDTO first=new ProductDTO();first.setName("  "+name.replace(" ", "   ")+"  ");first.setPurchasePrice(BigDecimal.ONE);first.setWholesalePrice(BigDecimal.TEN);
   Long id=products.create(first).getId();
@@ -36,8 +36,19 @@ class AccountingJourneyTests {
   ProductDTO different=new ProductDTO();different.setName(name.toLowerCase());different.setPurchasePrice(BigDecimal.ONE);different.setWholesalePrice(BigDecimal.TEN);
   Long otherId=products.create(different).getId();
   different.setName(" "+name);
+  Long spacedId=products.create(different).getId();
+  assertEquals(name,products.getProduct(spacedId).getName());
   assertThrows(com.baba.exception.DuplicateResourceException.class,()->products.create(different));
   assertThrows(com.baba.exception.DuplicateResourceException.class,()->products.update(otherId,different));
+  ProductDTO numbered=new ProductDTO();numbered.setPurchasePrice(BigDecimal.ONE);numbered.setWholesalePrice(BigDecimal.TEN);
+  numbered.setName("سوفت نمرة 120 "+System.nanoTime());
+  Long numberedId=products.create(numbered).getId();
+  numbered.setName(numbered.getName().replace("120","140"));
+  products.create(numbered);
+  numbered.setName(numbered.getName().replace("140","14 0"));
+  products.create(numbered);
+  numbered.setName(products.getProduct(numberedId).getName());
+  assertThrows(com.baba.exception.DuplicateResourceException.class,()->products.create(numbered));
   Warehouse warehouse=new Warehouse();warehouse.setName("Exact name warehouse");em.persist(warehouse);em.flush();
   var request=new WarehouseProductCreationService.CreateRequest(name,null,null,null,BigDecimal.ONE,BigDecimal.TEN,BigDecimal.TEN,BigDecimal.ZERO,BigDecimal.ZERO);
   assertThrows(com.baba.exception.DuplicateResourceException.class,()->warehouseProducts.create(warehouse.getId(),request));
