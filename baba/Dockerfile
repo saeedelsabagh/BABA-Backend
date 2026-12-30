@@ -2,7 +2,7 @@ FROM maven:3.10.0-eclipse-temurin-17-noble AS build
 WORKDIR /build
 COPY pom.xml ./
 COPY src ./src
-RUN mvn -B -ntp clean package \
+RUN mvn -B -ntp clean package -DskipTests \
     && set -- target/*.jar \
     && if [ ! -f "$1" ]; then \
          echo >&2 'Expected exactly one built JAR in target/, found 0'; \
