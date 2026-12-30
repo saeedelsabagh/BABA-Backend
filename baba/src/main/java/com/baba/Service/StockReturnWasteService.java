@@ -87,7 +87,7 @@ public class StockReturnWasteService {
         if (invoices.isEmpty()) return List.of();
         Map<Long, List<InvoiceItem>> itemsByInvoice = invoiceItemRepository.findByInvoiceIdInAndActiveTrue(
                 invoices.stream().map(Invoice::getId).toList()).stream()
-                .filter(item -> item.getQuantity() > item.getReturnedQuantity())
+                .filter(item -> item.getQuantity().compareTo(item.getReturnedQuantity()) > 0)
                 .collect(Collectors.groupingBy(item -> item.getInvoice().getId()));
         List<Long> itemIds = itemsByInvoice.values().stream().flatMap(List::stream).map(InvoiceItem::getId).toList();
         Map<Long, Long> warehouseByItem = new HashMap<>();
@@ -100,7 +100,7 @@ public class StockReturnWasteService {
         for (Invoice invoice : invoices) {
             Long actualCustomerId = invoice.getCustomer() == null ? null : invoice.getCustomer().getId();
             for (InvoiceItem item : itemsByInvoice.getOrDefault(invoice.getId(), List.of())) {
-                int available = item.getQuantity() - item.getReturnedQuantity();
+                BigDecimal available = item.getQuantity().subtract(item.getReturnedQuantity());
                 ReturnableInvoiceItemDTO row = new ReturnableInvoiceItemDTO();
                 row.setInvoiceItemId(item.getId()); row.setInvoiceId(invoice.getId());
                 row.setInvoiceNumber(invoice.getInvoiceNumber()); row.setInvoiceDate(date); row.setInvoiceType(invoice.getType());
@@ -142,13 +142,13 @@ public class StockReturnWasteService {
         Warehouse nextWarehouse = context.warehouse();
         boolean sameStockKey = operation.getProduct().getId().equals(nextProduct.getId())
                 && operation.getWarehouse().getId().equals(nextWarehouse.getId());
-        int previousDelta = signedDelta(operation.getType(), operation.getQuantity());
-        int nextDelta = signedDelta(dto.getType(), dto.getQuantity());
+        BigDecimal previousDelta = signedDelta(operation.getType(), operation.getQuantity());
+        BigDecimal nextDelta = signedDelta(dto.getType(), dto.getQuantity());
 
         if (sameStockKey) {
-            changeStock(operation.getWarehouse(), operation.getProduct(), nextDelta - previousDelta);
+            changeStock(operation.getWarehouse(), operation.getProduct(), nextDelta.subtract(previousDelta));
         } else {
-            changeStock(operation.getWarehouse(), operation.getProduct(), -previousDelta);
+            changeStock(operation.getWarehouse(), operation.getProduct(), previousDelta.negate());
             changeStock(nextWarehouse, nextProduct, nextDelta);
         }
 
@@ -172,7 +172,7 @@ public class StockReturnWasteService {
         StockReturnWaste operation = findForUpdate(id);
         Customer lockedCustomer = lockCustomers(operation.getCustomer() == null ? null : operation.getCustomer().getId())
                 .get(operation.getCustomer() == null ? null : operation.getCustomer().getId());
-        changeStock(operation.getWarehouse(), operation.getProduct(), -signedDelta(operation.getType(), operation.getQuantity()));
+        changeStock(operation.getWarehouse(), operation.getProduct(), signedDelta(operation.getType(), operation.getQuantity()).negate());
         reverseInvoiceReturn(operation);
         reverseCustomerBalance(operation, lockedCustomer);
         if (operation.getMovement() != null) {
@@ -196,7 +196,7 @@ public class StockReturnWasteService {
         Map<Long, Customer> lockedCustomers = lockCustomers(operations.stream()
                 .map(StockReturnWaste::getCustomer).filter(Objects::nonNull).map(Customer::getId).toArray(Long[]::new));
         for (StockReturnWaste operation : operations) {
-            changeStock(operation.getWarehouse(), operation.getProduct(), -signedDelta(operation.getType(), operation.getQuantity()));
+            changeStock(operation.getWarehouse(), operation.getProduct(), signedDelta(operation.getType(), operation.getQuantity()).negate());
             reverseInvoiceReturn(operation);
             reverseCustomerBalance(operation, lockedCustomers.get(
                     operation.getCustomer() == null ? null : operation.getCustomer().getId()));
@@ -234,7 +234,7 @@ public class StockReturnWasteService {
             throw new BusinessRuleException("حدد الصنف التالف.");
         if (dto.getType() == StockOperationType.RETURN && dto.getProductId() == null)
             throw new BusinessRuleException("اختار صنف المرتجع.");
-        if (dto.getQuantity() == null || dto.getQuantity() < 1)
+        if (dto.getQuantity() == null || dto.getQuantity().compareTo(BigDecimal.ZERO) <= 0)
             throw new BusinessRuleException("الكمية يجب أن تكون أكبر من صفر.");
         if (dto.getOperationDate() == null)
             throw new BusinessRuleException("تاريخ العملية مطلوب.");
@@ -260,8 +260,8 @@ public class StockReturnWasteService {
         Warehouse warehouse = findWarehouse(dto.getWarehouseId());
         BigDecimal unitCost = getUnitCost(product);
         BigDecimal totalValue = dto.getType() == StockOperationType.RETURN
-                ? soldUnitPrice.multiply(BigDecimal.valueOf(dto.getQuantity()))
-                : unitCost.multiply(BigDecimal.valueOf(dto.getQuantity()));
+                ? soldUnitPrice.multiply(dto.getQuantity())
+                : unitCost.multiply(dto.getQuantity());
         return new ReturnContext(product, warehouse, null, customer, unitCost, soldUnitPrice, totalValue);
     }
 
@@ -284,12 +284,12 @@ public class StockReturnWasteService {
 
     private void applyInvoiceReturn(StockReturnWaste operation) {
         if (operation.getInvoiceItem() != null)
-            operation.getInvoiceItem().setReturnedQuantity(operation.getInvoiceItem().getReturnedQuantity() + operation.getQuantity());
+            operation.getInvoiceItem().setReturnedQuantity(operation.getInvoiceItem().getReturnedQuantity().add(operation.getQuantity()));
     }
 
     private void reverseInvoiceReturn(StockReturnWaste operation) {
         if (operation.getInvoiceItem() != null)
-            operation.getInvoiceItem().setReturnedQuantity(Math.max(0, operation.getInvoiceItem().getReturnedQuantity() - operation.getQuantity()));
+            operation.getInvoiceItem().setReturnedQuantity(operation.getInvoiceItem().getReturnedQuantity().subtract(operation.getQuantity()).max(BigDecimal.ZERO));
     }
 
     private void applyCustomerBalance(StockReturnWaste operation, Customer customer) {
@@ -300,7 +300,7 @@ public class StockReturnWasteService {
         BigDecimal before = customer.getBalance();
         BigDecimal credit = operation.getType() == StockOperationType.RETURN
                 ? operation.getTotalValue()
-                : operation.getSoldUnitPrice().multiply(BigDecimal.valueOf(operation.getQuantity()));
+                : operation.getSoldUnitPrice().multiply(operation.getQuantity());
         BigDecimal after = before.subtract(credit).max(BigDecimal.ZERO);
         customer.setBalance(after);
         operation.setCustomerBalanceImpact(before.subtract(after));
@@ -333,26 +333,26 @@ public class StockReturnWasteService {
                 + (operation.getNotes() == null ? "" : " - " + operation.getNotes()));
     }
 
-    private void changeStock(Warehouse warehouse, Product product, int delta) {
-        if (delta == 0) return;
+    private void changeStock(Warehouse warehouse, Product product, BigDecimal delta) {
+        if (delta.compareTo(BigDecimal.ZERO) == 0) return;
         warehouseRepository.findByIdForUpdate(warehouse.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("المخزن غير موجود."));
         WarehouseStock stock = stockRepository.findByWarehouseIdAndProductIdForUpdate(warehouse.getId(), product.getId()).orElse(null);
         if (stock == null) {
-            if (delta < 0) throw new InsufficientStockException(product.getId(), warehouse.getId(), -delta, 0);
+            if (delta.compareTo(BigDecimal.ZERO) < 0) throw new InsufficientStockException(product.getId(), warehouse.getId(), delta.negate(), BigDecimal.ZERO);
             stock = new WarehouseStock();
             stock.setWarehouse(warehouse);
             stock.setProduct(product);
-            stock.setQuantity(0);
+            stock.setQuantity(BigDecimal.ZERO);
         }
-        int next = stock.getQuantity() + delta;
-        if (next < 0) throw new InsufficientStockException(product.getId(), warehouse.getId(), -delta, stock.getQuantity());
+        BigDecimal next = stock.getQuantity().add(delta);
+        if (next.compareTo(BigDecimal.ZERO) < 0) throw new InsufficientStockException(product.getId(), warehouse.getId(), delta.negate(), stock.getQuantity());
         stock.setQuantity(next);
         stockRepository.save(stock);
     }
 
-    private int signedDelta(StockOperationType type, int quantity) {
-        return type == StockOperationType.RETURN ? quantity : -quantity;
+    private BigDecimal signedDelta(StockOperationType type, BigDecimal quantity) {
+        return type == StockOperationType.RETURN ? quantity : quantity.negate();
     }
 
     private BigDecimal getUnitCost(Product product) {

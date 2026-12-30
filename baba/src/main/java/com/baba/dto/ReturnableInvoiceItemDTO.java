@@ -1,5 +1,7 @@
 package com.baba.dto;
 
+import jakarta.validation.constraints.DecimalMin;
+
 import com.baba.enums.InvoiceType;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -17,9 +19,12 @@ public class ReturnableInvoiceItemDTO {
     private String productName;
     private String productCode;
     private String unit;
-    private Integer soldQuantity;
-    private Integer returnedQuantity;
-    private Integer availableQuantity;
+    @DecimalMin("0")
+    private BigDecimal soldQuantity;
+    @DecimalMin("0")
+    private BigDecimal returnedQuantity;
+    @DecimalMin("0")
+    private BigDecimal availableQuantity;
     private BigDecimal unitPrice;
 
     public Long getInvoiceItemId() { return invoiceItemId; }
@@ -46,12 +51,12 @@ public class ReturnableInvoiceItemDTO {
     public void setProductCode(String productCode) { this.productCode = productCode; }
     public String getUnit() { return unit; }
     public void setUnit(String unit) { this.unit = unit; }
-    public Integer getSoldQuantity() { return soldQuantity; }
-    public void setSoldQuantity(Integer soldQuantity) { this.soldQuantity = soldQuantity; }
-    public Integer getReturnedQuantity() { return returnedQuantity; }
-    public void setReturnedQuantity(Integer returnedQuantity) { this.returnedQuantity = returnedQuantity; }
-    public Integer getAvailableQuantity() { return availableQuantity; }
-    public void setAvailableQuantity(Integer availableQuantity) { this.availableQuantity = availableQuantity; }
+    public BigDecimal getSoldQuantity() { return soldQuantity; }
+    public void setSoldQuantity(BigDecimal soldQuantity) { this.soldQuantity = soldQuantity; }
+    public BigDecimal getReturnedQuantity() { return returnedQuantity; }
+    public void setReturnedQuantity(BigDecimal returnedQuantity) { this.returnedQuantity = returnedQuantity; }
+    public BigDecimal getAvailableQuantity() { return availableQuantity; }
+    public void setAvailableQuantity(BigDecimal availableQuantity) { this.availableQuantity = availableQuantity; }
     public BigDecimal getUnitPrice() { return unitPrice; }
     public void setUnitPrice(BigDecimal unitPrice) { this.unitPrice = unitPrice; }
 }

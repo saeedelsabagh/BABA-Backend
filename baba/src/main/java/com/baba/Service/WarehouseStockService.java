@@ -103,8 +103,8 @@ public class WarehouseStockService {
     }
 
     @Transactional
-    public WarehouseStockDTO updateLowStockThreshold(Long stockId, Integer threshold, Long version) {
-        if (stockId == null || threshold == null || threshold < 0) {
+    public WarehouseStockDTO updateLowStockThreshold(Long stockId, BigDecimal threshold, Long version) {
+        if (stockId == null || threshold == null || threshold.signum() < 0) {
             throw new BusinessRuleException("أدخل حد تنبيه صحيحًا لا يقل عن صفر.");
         }
         WarehouseStock stock = stockRepository.findByIdForUpdate(stockId)
@@ -139,12 +139,12 @@ public class WarehouseStockService {
             );
         }
 
-        if (dto.getQuantity() < 0) {
+        if (dto.getQuantity().signum() < 0) {
             throw new BusinessRuleException(
                     "Initial stock quantity cannot be negative"
             );
         }
-        if (dto.getLowStockThreshold() != null && dto.getLowStockThreshold() < 0) {
+        if (dto.getLowStockThreshold() != null && dto.getLowStockThreshold().signum() < 0) {
             throw new BusinessRuleException("Low stock threshold cannot be negative");
         }
 
@@ -161,7 +161,7 @@ public class WarehouseStockService {
         WarehouseStock stock = convertToEntity(dto);
         WarehouseStock savedStock = stockRepository.save(stock);
 
-        if (savedStock.getQuantity() > 0) {
+        if (savedStock.getQuantity().signum() > 0) {
             InventoryMovement movement = new InventoryMovement();
             movement.setProduct(savedStock.getProduct());
             movement.setWarehouse(savedStock.getWarehouse());
@@ -179,7 +179,7 @@ public class WarehouseStockService {
         if (stockId == null || dto == null || dto.getQuantity() == null) {
             throw new BusinessRuleException("Stock ID and quantity are required");
         }
-        if (dto.getQuantity() < 0) {
+        if (dto.getQuantity().signum() < 0) {
             throw new BusinessRuleException("Stock quantity cannot be negative");
         }
 
@@ -202,19 +202,19 @@ public class WarehouseStockService {
             );
         }
 
-        int difference = dto.getQuantity() - stock.getQuantity();
+        BigDecimal difference = dto.getQuantity().subtract(stock.getQuantity());
         if (dto.getLowStockThreshold() != null) {
-            if (dto.getLowStockThreshold() < 0) {
+            if (dto.getLowStockThreshold().signum() < 0) {
                 throw new BusinessRuleException("Low stock threshold cannot be negative");
             }
             stock.setLowStockThreshold(dto.getLowStockThreshold());
         }
-        if (difference != 0) {
+        if (difference.signum() != 0) {
             InventoryMovement adjustment = new InventoryMovement();
             adjustment.setProduct(stock.getProduct());
             adjustment.setWarehouse(stock.getWarehouse());
-            adjustment.setType(difference > 0 ? MovementType.IN : MovementType.OUT);
-            adjustment.setQuantity(Math.abs(difference));
+            adjustment.setType(difference.signum() > 0 ? MovementType.IN : MovementType.OUT);
+            adjustment.setQuantity(difference.abs());
             adjustment.setCreatedAt(LocalDateTime.now());
             adjustment.setNotes("Manual warehouse stock adjustment");
             movementRepository.save(adjustment);
@@ -233,7 +233,7 @@ public class WarehouseStockService {
                         "Warehouse stock not found: " + stockId
                 ));
 
-        if (stock.getQuantity() != 0) {
+        if (stock.getQuantity().signum() != 0) {
             throw new BusinessRuleException(
                     "Set the stock quantity to zero before deleting this stock record"
             );
@@ -269,7 +269,7 @@ public class WarehouseStockService {
         stock.setWarehouse(warehouse);
         stock.setProduct(product);
         stock.setQuantity(dto.getQuantity());
-        stock.setLowStockThreshold(dto.getLowStockThreshold() == null ? 0 : dto.getLowStockThreshold());
+        stock.setLowStockThreshold(dto.getLowStockThreshold() == null ? BigDecimal.ZERO : dto.getLowStockThreshold());
         return stock;
     }
 
@@ -354,20 +354,20 @@ public class WarehouseStockService {
             dto.setValuationSupplierId(price.getCustomer().getId());
             dto.setValuationSupplierName(price.getCustomer().getName());
             dto.setPurchaseUnitCost(price.getPrice());
-            dto.setStockValue(price.getPrice().multiply(BigDecimal.valueOf(stock.getQuantity())));
+            dto.setStockValue(price.getPrice().multiply(stock.getQuantity()));
             dto.setValuationStatus("VALUED");
         } else if (selectedSupplierId == null && latestPurchase != null) {
             BigDecimal purchasePrice = latestPurchase.getInvoiceItem().getUnitPrice();
             dto.setValuationSupplierId(latestPurchase.getInvoiceItem().getInvoice().getCustomer().getId());
             dto.setValuationSupplierName(latestPurchase.getInvoiceItem().getInvoice().getCustomer().getName());
             dto.setPurchaseUnitCost(purchasePrice);
-            dto.setStockValue(purchasePrice.multiply(BigDecimal.valueOf(stock.getQuantity())));
+            dto.setStockValue(purchasePrice.multiply(stock.getQuantity()));
             dto.setValuationStatus("VALUED");
         } else if (stock.getProduct().getPurchasePrice() != null
                 && stock.getProduct().getPurchasePrice().signum() > 0) {
             BigDecimal manualPrice = stock.getProduct().getPurchasePrice();
             dto.setPurchaseUnitCost(manualPrice);
-            dto.setStockValue(manualPrice.multiply(BigDecimal.valueOf(stock.getQuantity())));
+            dto.setStockValue(manualPrice.multiply(stock.getQuantity()));
             dto.setValuationStatus("MANUAL_PRICE");
         } else {
             dto.setValuationStatus(stock.getValuationSupplierId() == null ? "SUPPLIER_REQUIRED" : "PRICE_UNAVAILABLE");

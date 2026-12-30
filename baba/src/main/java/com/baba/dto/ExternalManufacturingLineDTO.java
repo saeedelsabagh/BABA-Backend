@@ -1,5 +1,9 @@
 package com.baba.dto;
 
+import jakarta.validation.constraints.DecimalMin;
+
+import java.math.BigDecimal;
+
 import jakarta.validation.constraints.Size;
 
 public class ExternalManufacturingLineDTO {
@@ -9,10 +13,14 @@ public class ExternalManufacturingLineDTO {
     private String unit;
     private Long warehouseId;
     private String warehouseName;
-    private Integer quantity;
-    private Integer expectedQuantity;
-    private Integer receivedQuantity;
-    private Integer remainingQuantity;
+    @DecimalMin(value = "0", inclusive = false)
+    private BigDecimal quantity;
+    @DecimalMin(value = "0", inclusive = false)
+    private BigDecimal expectedQuantity;
+    @DecimalMin("0")
+    private BigDecimal receivedQuantity;
+    @DecimalMin("0")
+    private BigDecimal remainingQuantity;
     private String date;
     @Size(max = 1000, message = "Notes must not exceed 1000 characters")
     private String notes;
@@ -29,14 +37,14 @@ public class ExternalManufacturingLineDTO {
     public void setWarehouseId(Long warehouseId) { this.warehouseId = warehouseId; }
     public String getWarehouseName() { return warehouseName; }
     public void setWarehouseName(String warehouseName) { this.warehouseName = warehouseName; }
-    public Integer getQuantity() { return quantity; }
-    public void setQuantity(Integer quantity) { this.quantity = quantity; }
-    public Integer getExpectedQuantity() { return expectedQuantity; }
-    public void setExpectedQuantity(Integer expectedQuantity) { this.expectedQuantity = expectedQuantity; }
-    public Integer getReceivedQuantity() { return receivedQuantity; }
-    public void setReceivedQuantity(Integer receivedQuantity) { this.receivedQuantity = receivedQuantity; }
-    public Integer getRemainingQuantity() { return remainingQuantity; }
-    public void setRemainingQuantity(Integer remainingQuantity) { this.remainingQuantity = remainingQuantity; }
+    public BigDecimal getQuantity() { return quantity; }
+    public void setQuantity(BigDecimal quantity) { this.quantity = quantity; }
+    public BigDecimal getExpectedQuantity() { return expectedQuantity; }
+    public void setExpectedQuantity(BigDecimal expectedQuantity) { this.expectedQuantity = expectedQuantity; }
+    public BigDecimal getReceivedQuantity() { return receivedQuantity; }
+    public void setReceivedQuantity(BigDecimal receivedQuantity) { this.receivedQuantity = receivedQuantity; }
+    public BigDecimal getRemainingQuantity() { return remainingQuantity; }
+    public void setRemainingQuantity(BigDecimal remainingQuantity) { this.remainingQuantity = remainingQuantity; }
     public String getDate() { return date; }
     public void setDate(String date) { this.date = date; }
     public String getNotes() { return notes; }

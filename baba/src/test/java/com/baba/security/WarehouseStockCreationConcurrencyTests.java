@@ -75,7 +75,7 @@ class WarehouseStockCreationConcurrencyTests {
             assertEquals("Warehouse cannot be deleted while it has stock records or inventory history",
                     error.getCause().getMessage());
             assertTrue(warehouses.existsById(ids[0]));
-            assertEquals(2, stocks.findByWarehouseIdAndProductId(ids[0], ids[1]).orElseThrow().getQuantity());
+            assertEquals(0,BigDecimal.valueOf(2).compareTo( stocks.findByWarehouseIdAndProductId(ids[0], ids[1]).orElseThrow().getQuantity()));
         } finally {
             release.countDown();
             pool.shutdownNow();
@@ -109,7 +109,7 @@ class WarehouseStockCreationConcurrencyTests {
             ExecutionException error = assertThrows(ExecutionException.class, () -> second.get(5, TimeUnit.SECONDS));
             assertInstanceOf(DuplicateResourceException.class, error.getCause());
             assertEquals(1, stocks.findByWarehouseId(ids[0]).size());
-            assertEquals(2, stocks.findByWarehouseIdAndProductId(ids[0], ids[1]).orElseThrow().getQuantity());
+            assertEquals(0,BigDecimal.valueOf(2).compareTo( stocks.findByWarehouseIdAndProductId(ids[0], ids[1]).orElseThrow().getQuantity()));
         } finally {
             release.countDown();
             pool.shutdownNow();
@@ -142,7 +142,7 @@ class WarehouseStockCreationConcurrencyTests {
             first.get(5, TimeUnit.SECONDS);
             second.get(5, TimeUnit.SECONDS);
             assertEquals(1, stocks.findByWarehouseId(ids[0]).size());
-            assertEquals(5, stocks.findByWarehouseIdAndProductId(ids[0], ids[1]).orElseThrow().getQuantity());
+            assertEquals(0,BigDecimal.valueOf(5).compareTo( stocks.findByWarehouseIdAndProductId(ids[0], ids[1]).orElseThrow().getQuantity()));
         } finally {
             release.countDown();
             pool.shutdownNow();
@@ -175,7 +175,7 @@ class WarehouseStockCreationConcurrencyTests {
             first.get(5, TimeUnit.SECONDS);
             second.get(5, TimeUnit.SECONDS);
             assertEquals(1, stocks.findByWarehouseId(ids[0]).size());
-            assertEquals(5, stocks.findByWarehouseIdAndProductId(ids[0], ids[1]).orElseThrow().getQuantity());
+            assertEquals(0,BigDecimal.valueOf(5).compareTo( stocks.findByWarehouseIdAndProductId(ids[0], ids[1]).orElseThrow().getQuantity()));
         } finally {
             release.countDown();
             pool.shutdownNow();
@@ -212,7 +212,7 @@ class WarehouseStockCreationConcurrencyTests {
         WarehouseStockDTO request = new WarehouseStockDTO();
         request.setWarehouseId(warehouseId);
         request.setProductId(productId);
-        request.setQuantity(quantity);
+        request.setQuantity(BigDecimal.valueOf(quantity));
         return request;
     }
 
@@ -220,7 +220,7 @@ class WarehouseStockCreationConcurrencyTests {
         InvoiceItemDTO item = new InvoiceItemDTO();
         item.setWarehouseId(ids[0]);
         item.setProductId(ids[1]);
-        item.setQuantity(quantity);
+        item.setQuantity(BigDecimal.valueOf(quantity));
         InvoiceDTO request = new InvoiceDTO();
         request.setInvoiceNumber("PUR-CONCURRENT-" + System.nanoTime());
         request.setCustomerId(ids[2]);
@@ -235,7 +235,7 @@ class WarehouseStockCreationConcurrencyTests {
         request.setType(StockOperationType.RETURN);
         request.setWarehouseId(ids[0]);
         request.setProductId(ids[1]);
-        request.setQuantity(quantity);
+        request.setQuantity(BigDecimal.valueOf(quantity));
         request.setOperationDate(LocalDate.now());
         return request;
     }

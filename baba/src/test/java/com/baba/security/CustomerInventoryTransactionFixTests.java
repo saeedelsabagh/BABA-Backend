@@ -74,19 +74,19 @@ class CustomerInventoryTransactionFixTests {
         Warehouse warehouse = new Warehouse(); warehouse.setName("Stock test warehouse"); em.persist(warehouse);
         Product product = new Product(); product.setName("Stock test product"); em.persist(product);
         WarehouseStockDTO request = new WarehouseStockDTO();
-        request.setWarehouseId(warehouse.getId()); request.setProductId(product.getId()); request.setQuantity(3);
+        request.setWarehouseId(warehouse.getId()); request.setProductId(product.getId()); request.setQuantity(BigDecimal.valueOf(3));
         WarehouseStockDTO saved = stocks.addProductToWarehouse(request);
-        assertEquals(3, saved.getQuantity());
+        assertEquals(0,BigDecimal.valueOf(3).compareTo( saved.getQuantity()));
         assertEquals(1, movements.findByWarehouseId(warehouse.getId()).size());
         WarehouseStockDTO increase = new WarehouseStockDTO();
         increase.setWarehouseId(warehouse.getId()); increase.setProductId(product.getId());
-        increase.setVersion(saved.getVersion()); increase.setQuantity(8);
+        increase.setVersion(saved.getVersion()); increase.setQuantity(BigDecimal.valueOf(8));
         stocks.updateWarehouseStock(saved.getId(), increase);
         em.flush();
-        assertEquals(8, stockRepository.findById(saved.getId()).orElseThrow().getQuantity());
+        assertEquals(0,BigDecimal.valueOf(8).compareTo( stockRepository.findById(saved.getId()).orElseThrow().getQuantity()));
         assertEquals(2, movements.findByWarehouseId(warehouse.getId()).size());
         assertThrows(RuntimeException.class, () -> stocks.addProductToWarehouse(request));
-        request.setQuantity(-1);
+        request.setQuantity(BigDecimal.valueOf(-1));
         assertThrows(BusinessRuleException.class, () -> stocks.addProductToWarehouse(request));
     }
 

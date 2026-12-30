@@ -1,7 +1,6 @@
 package com.baba.dto;
 
 import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -20,8 +19,8 @@ public class InvoiceItemDTO {
     private String productName;
 
     @NotNull(message = "Quantity is required")
-    @Min(value = 1, message = "Quantity must be at least 1")
-    private Integer quantity;
+    @DecimalMin(value = "0", inclusive = false, message = "Quantity must be greater than 0")
+    private BigDecimal quantity;
 
     // يرجع السعر المحسوب من الـ Backend؛ ما تعتمدش على قيمته لو جت في طلب إنشاء.
     @DecimalMin(value = "0.00", message = "Unit price cannot be negative")
@@ -35,7 +34,8 @@ public class InvoiceItemDTO {
 
     @Size(max = 1000, message = "Item notes must not exceed 1000 characters")
     private String notes;
-    private Integer returnedQuantity = 0;
+    @DecimalMin("0")
+    private BigDecimal returnedQuantity = BigDecimal.ZERO;
 
     public Long getId() {
         return id;
@@ -57,7 +57,7 @@ public class InvoiceItemDTO {
         return productName;
     }
 
-    public Integer getQuantity() {
+    public BigDecimal getQuantity() {
         return quantity;
     }
 
@@ -74,7 +74,7 @@ public class InvoiceItemDTO {
     }
 
     public String getNotes() { return notes; }
-    public Integer getReturnedQuantity() { return returnedQuantity; }
+    public BigDecimal getReturnedQuantity() { return returnedQuantity; }
 
     public void setId(Long id) {
         this.id = id;
@@ -96,7 +96,7 @@ public class InvoiceItemDTO {
         this.productName = productName;
     }
 
-    public void setQuantity(Integer quantity) {
+    public void setQuantity(BigDecimal quantity) {
         this.quantity = quantity;
     }
 
@@ -113,5 +113,5 @@ public class InvoiceItemDTO {
     }
 
     public void setNotes(String notes) { this.notes = notes; }
-    public void setReturnedQuantity(Integer returnedQuantity) { this.returnedQuantity = returnedQuantity; }
+    public void setReturnedQuantity(BigDecimal returnedQuantity) { this.returnedQuantity = returnedQuantity; }
 }

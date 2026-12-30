@@ -26,7 +26,6 @@ public class ProductDTO {
     @DecimalMin(value = "0.00", message = "Purchase price cannot be negative")
     private BigDecimal purchasePrice;
 
-    @NotNull(message = "Wholesale price is required")
     @DecimalMin(value = "0.00", message = "Wholesale price cannot be negative")
     private BigDecimal wholesalePrice;
 

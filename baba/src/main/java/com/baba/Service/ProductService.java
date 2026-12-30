@@ -307,12 +307,13 @@ public class ProductService {
 
     public Product convertToEntity(ProductDTO dto) {
         if (dto == null || dto.getName() == null || dto.getName().isBlank()
-                || dto.getPurchasePrice() == null || dto.getWholesalePrice() == null) {
+                || dto.getPurchasePrice() == null) {
             throw new BusinessRuleException(
-                    "Product name, purchase price, and wholesale price are required"
+                    "Product name and purchase price are required"
             );
         }
-        if (dto.getPurchasePrice().signum() < 0 || dto.getWholesalePrice().signum() < 0) {
+        if (dto.getPurchasePrice().signum() < 0
+                || (dto.getWholesalePrice() != null && dto.getWholesalePrice().signum() < 0)) {
             throw new BusinessRuleException("Product prices cannot be negative");
         }
 

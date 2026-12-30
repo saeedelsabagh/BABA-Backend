@@ -1,5 +1,7 @@
 package com.baba.security;
 
+import java.math.BigDecimal;
+
 import com.baba.Service.ExternalManufacturingService;
 import com.baba.Service.InventoryMovementService;
 import com.baba.dto.ExternalManufacturingLineDTO;
@@ -41,21 +43,21 @@ class ManufacturingCancellationTests {
         for (ExternalManufacturingStatus initial : new ExternalManufacturingStatus[]{
                 ExternalManufacturingStatus.IN_PROGRESS, ExternalManufacturingStatus.COMPLETED}) {
             Fixture fixture = create(initial);
-            assertEquals(7, quantity(fixture.rawStockId()));
-            assertEquals(2, quantity(fixture.outputStockId()));
+            assertEquals(0, BigDecimal.valueOf(7).compareTo(quantity(fixture.rawStockId())));
+            assertEquals(0, BigDecimal.valueOf(2).compareTo(quantity(fixture.outputStockId())));
             int before = movementRepository.findByWarehouseId(fixture.warehouseId()).size();
             manufacturing.updateStatus(fixture.orderId(), ExternalManufacturingStatus.CANCELLED);
-            assertEquals(10, quantity(fixture.rawStockId()));
-            assertEquals(0, quantity(fixture.outputStockId()));
+            assertEquals(0, BigDecimal.valueOf(10).compareTo(quantity(fixture.rawStockId())));
+            assertEquals(0, BigDecimal.valueOf(0).compareTo(quantity(fixture.outputStockId())));
             assertEquals(before + 2, movementRepository.findByWarehouseId(fixture.warehouseId()).size());
             manufacturing.updateStatus(fixture.orderId(), ExternalManufacturingStatus.CANCELLED);
             assertEquals(before + 2, movementRepository.findByWarehouseId(fixture.warehouseId()).size());
             manufacturing.updateStatus(fixture.orderId(), initial);
-            assertEquals(7, quantity(fixture.rawStockId()));
-            assertEquals(2, quantity(fixture.outputStockId()));
+            assertEquals(0, BigDecimal.valueOf(7).compareTo(quantity(fixture.rawStockId())));
+            assertEquals(0, BigDecimal.valueOf(2).compareTo(quantity(fixture.outputStockId())));
             manufacturing.updateStatus(fixture.orderId(), ExternalManufacturingStatus.CANCELLED);
-            assertEquals(10, quantity(fixture.rawStockId()));
-            assertEquals(0, quantity(fixture.outputStockId()));
+            assertEquals(0, BigDecimal.valueOf(10).compareTo(quantity(fixture.rawStockId())));
+            assertEquals(0, BigDecimal.valueOf(0).compareTo(quantity(fixture.outputStockId())));
         }
     }
 
@@ -66,15 +68,15 @@ class ManufacturingCancellationTests {
         used.setWarehouseId(fixture.warehouseId());
         used.setProductId(fixture.outputProductId());
         used.setType(MovementType.OUT);
-        used.setQuantity(1);
+        used.setQuantity(BigDecimal.valueOf(1));
         movements.create(used);
         int before = movementRepository.findByWarehouseId(fixture.warehouseId()).size();
         BusinessRuleException error = assertThrows(BusinessRuleException.class,
                 () -> manufacturing.updateStatus(fixture.orderId(), ExternalManufacturingStatus.CANCELLED));
         assertTrue(error.getMessage().contains("كمية المنتج النهائي"));
         assertEquals(ExternalManufacturingStatus.IN_PROGRESS, manufacturing.getById(fixture.orderId()).getStatus());
-        assertEquals(7, quantity(fixture.rawStockId()));
-        assertEquals(1, quantity(fixture.outputStockId()));
+        assertEquals(0, BigDecimal.valueOf(7).compareTo(quantity(fixture.rawStockId())));
+        assertEquals(0, BigDecimal.valueOf(1).compareTo(quantity(fixture.outputStockId())));
         assertEquals(before, movementRepository.findByWarehouseId(fixture.warehouseId()).size());
     }
 
@@ -105,8 +107,8 @@ class ManufacturingCancellationTests {
             first.get(5, TimeUnit.SECONDS);
             second.get(5, TimeUnit.SECONDS);
             assertEquals(ExternalManufacturingStatus.CANCELLED, manufacturing.getById(fixture.orderId()).getStatus());
-            assertEquals(10, quantity(fixture.rawStockId()));
-            assertEquals(0, quantity(fixture.outputStockId()));
+            assertEquals(0, BigDecimal.valueOf(10).compareTo(quantity(fixture.rawStockId())));
+            assertEquals(0, BigDecimal.valueOf(0).compareTo(quantity(fixture.outputStockId())));
             assertEquals(before + 2, movementRepository.findByWarehouseId(fixture.warehouseId()).size());
         } finally {
             release.countDown();
@@ -128,7 +130,7 @@ class ManufacturingCancellationTests {
             WarehouseStock stock = new WarehouseStock();
             stock.setWarehouse(warehouse);
             stock.setProduct(raw);
-            stock.setQuantity(10);
+            stock.setQuantity(BigDecimal.valueOf(10));
             em.persist(stock);
             em.flush();
             ExternalManufacturingOrderDTO request = new ExternalManufacturingOrderDTO();
@@ -137,11 +139,11 @@ class ManufacturingCancellationTests {
             request.setReceivingWarehouseId(warehouse.getId());
             request.setStatus(status);
             ExternalManufacturingLineDTO material = line(raw.getId(), warehouse.getId());
-            material.setQuantity(4);
+            material.setQuantity(BigDecimal.valueOf(4));
             ExternalManufacturingLineDTO returned = line(raw.getId(), warehouse.getId());
-            returned.setQuantity(1);
+            returned.setQuantity(BigDecimal.valueOf(1));
             ExternalManufacturingLineDTO finished = line(output.getId(), warehouse.getId());
-            finished.setReceivedQuantity(2);
+            finished.setReceivedQuantity(BigDecimal.valueOf(2));
             request.setMaterials(java.util.List.of(material));
             request.setReturns(java.util.List.of(returned));
             request.setProducts(java.util.List.of(finished));
@@ -159,7 +161,7 @@ class ManufacturingCancellationTests {
         return line;
     }
 
-    private int quantity(Long stockId) {
+    private BigDecimal quantity(Long stockId) {
         return stocks.findById(stockId).orElseThrow().getQuantity();
     }
 

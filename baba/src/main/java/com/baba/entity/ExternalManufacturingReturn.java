@@ -1,5 +1,9 @@
 package com.baba.entity;
 
+import jakarta.validation.constraints.DecimalMin;
+
+import java.math.BigDecimal;
+
 import jakarta.persistence.*;
 import java.time.LocalDate;
 
@@ -22,8 +26,9 @@ public class ExternalManufacturingReturn {
     @JoinColumn(name = "warehouse_id", nullable = false)
     private Warehouse warehouse;
 
-    @Column(nullable = false)
-    private int quantity;
+    @DecimalMin(value = "0", inclusive = false)
+    @Column(nullable = false, precision = 12, scale = 3)
+    private BigDecimal quantity = BigDecimal.ZERO;
 
     @Column(nullable = false)
     private LocalDate returnDate = LocalDate.now();
@@ -35,13 +40,13 @@ public class ExternalManufacturingReturn {
     public ExternalManufacturingOrder getOrder() { return order; }
     public Product getProduct() { return product; }
     public Warehouse getWarehouse() { return warehouse; }
-    public int getQuantity() { return quantity; }
+    public BigDecimal getQuantity() { return quantity; }
     public LocalDate getReturnDate() { return returnDate; }
     public String getNotes() { return notes; }
     public void setOrder(ExternalManufacturingOrder order) { this.order = order; }
     public void setProduct(Product product) { this.product = product; }
     public void setWarehouse(Warehouse warehouse) { this.warehouse = warehouse; }
-    public void setQuantity(int quantity) { this.quantity = quantity; }
+    public void setQuantity(BigDecimal quantity) { this.quantity = quantity; }
     public void setReturnDate(LocalDate returnDate) { this.returnDate = returnDate; }
     public void setNotes(String notes) { this.notes = notes; }
 }

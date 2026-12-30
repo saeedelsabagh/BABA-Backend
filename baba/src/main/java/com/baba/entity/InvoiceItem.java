@@ -2,7 +2,6 @@ package com.baba.entity;
 
 import jakarta.persistence.*;
 import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
@@ -27,9 +26,9 @@ public class InvoiceItem {
     @Column(nullable = false)
     private String productName;
 
-    @Min(1)
-    @Column(nullable = false)
-    private int quantity;
+    @DecimalMin(value = "0", inclusive = false)
+    @Column(nullable = false, precision = 12, scale = 3)
+    private BigDecimal quantity = BigDecimal.ZERO;
 
     @NotNull
     @DecimalMin("0.0")
@@ -52,8 +51,9 @@ public class InvoiceItem {
     @Column(nullable = false, columnDefinition = "boolean default true")
     private boolean active = true;
 
-    @Column(nullable = false, columnDefinition = "integer default 0")
-    private int returnedQuantity = 0;
+    @DecimalMin("0")
+    @Column(nullable = false, columnDefinition = "decimal(12,3) default 0")
+    private BigDecimal returnedQuantity = BigDecimal.ZERO;
 
     public InvoiceItem() {}
 
@@ -73,7 +73,7 @@ public class InvoiceItem {
         return productName;
     }
 
-    public int getQuantity() {
+    public BigDecimal getQuantity() {
         return quantity;
     }
 
@@ -95,7 +95,7 @@ public class InvoiceItem {
         return active;
     }
 
-    public int getReturnedQuantity() { return returnedQuantity; }
+    public BigDecimal getReturnedQuantity() { return returnedQuantity; }
 
     public void setInvoice(Invoice invoice) {
         this.invoice = invoice;
@@ -109,7 +109,7 @@ public class InvoiceItem {
         this.productName = productName;
     }
 
-    public void setQuantity(int quantity) {
+    public void setQuantity(BigDecimal quantity) {
         this.quantity = quantity;
     }
 
@@ -131,5 +131,5 @@ public class InvoiceItem {
         this.active = active;
     }
 
-    public void setReturnedQuantity(int returnedQuantity) { this.returnedQuantity = returnedQuantity; }
+    public void setReturnedQuantity(BigDecimal returnedQuantity) { this.returnedQuantity = returnedQuantity; }
 }

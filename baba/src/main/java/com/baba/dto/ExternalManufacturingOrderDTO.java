@@ -1,5 +1,9 @@
 package com.baba.dto;
 
+import jakarta.validation.constraints.DecimalMin;
+
+import java.math.BigDecimal;
+
 import com.baba.enums.ExternalManufacturingStatus;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
@@ -18,7 +22,8 @@ public class ExternalManufacturingOrderDTO {
     private LocalDate orderDate;
     private LocalDate expectedDeliveryDate;
     private ExternalManufacturingStatus status;
-    private Integer wastageQuantity = 0;
+    @DecimalMin("0")
+    private BigDecimal wastageQuantity = BigDecimal.ZERO;
     @Size(max = 1000, message = "Notes must not exceed 1000 characters")
     private String notes;
     private List<@Valid ExternalManufacturingLineDTO> materials = new ArrayList<>();
@@ -45,8 +50,8 @@ public class ExternalManufacturingOrderDTO {
     public void setExpectedDeliveryDate(LocalDate expectedDeliveryDate) { this.expectedDeliveryDate = expectedDeliveryDate; }
     public ExternalManufacturingStatus getStatus() { return status; }
     public void setStatus(ExternalManufacturingStatus status) { this.status = status; }
-    public Integer getWastageQuantity() { return wastageQuantity; }
-    public void setWastageQuantity(Integer wastageQuantity) { this.wastageQuantity = wastageQuantity; }
+    public BigDecimal getWastageQuantity() { return wastageQuantity; }
+    public void setWastageQuantity(BigDecimal wastageQuantity) { this.wastageQuantity = wastageQuantity; }
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
     public List<ExternalManufacturingLineDTO> getMaterials() { return materials; }

@@ -46,7 +46,7 @@ class CustomerLedgerPagingTests {
         operation.setProduct(product);
         operation.setWarehouse(warehouse);
         operation.setType(StockOperationType.RETURN);
-        operation.setQuantity(1);
+        operation.setQuantity(BigDecimal.valueOf(1));
         operation.setOperationDate(time.toLocalDate());
         operation.setTotalValue(BigDecimal.TEN);
         em.persist(operation);

@@ -52,7 +52,7 @@ class StockReturnWasteConcurrencyTests {
         assertNull(race(() -> transactions.createCustomerTransaction(fixture.customerId(), payment(fixture, "5"), null),
                 () -> service.create(request(fixture, 2))));
         assertBalance(fixture, "65");
-        assertEquals(3, quantity(fixture));
+        assertEquals(0, BigDecimal.valueOf(3).compareTo(quantity(fixture)));
     }
 
     @Test
@@ -61,7 +61,7 @@ class StockReturnWasteConcurrencyTests {
         assertNull(race(() -> transactions.createCustomerTransaction(fixture.customerId(), payment(fixture, "5"), null),
                 () -> service.create(request(fixture, 2))));
         assertBalance(fixture, "65");
-        assertEquals(7, quantity(fixture));
+        assertEquals(0, BigDecimal.valueOf(7).compareTo(quantity(fixture)));
     }
 
     @Test
@@ -70,7 +70,7 @@ class StockReturnWasteConcurrencyTests {
         assertNull(race(() -> service.update(fixture.operationId(), request(fixture, 3)),
                 () -> transactions.createCustomerTransaction(fixture.customerId(), payment(fixture, "5"), null)));
         assertBalance(fixture, "65");
-        assertEquals(7, quantity(fixture));
+        assertEquals(0, BigDecimal.valueOf(7).compareTo(quantity(fixture)));
     }
 
     @Test
@@ -79,7 +79,7 @@ class StockReturnWasteConcurrencyTests {
         assertNull(race(() -> transactions.createCustomerTransaction(fixture.customerId(), payment(fixture, "5"), null),
                 () -> service.delete(fixture.operationId())));
         assertBalance(fixture, "95");
-        assertEquals(0, quantity(fixture));
+        assertEquals(0, BigDecimal.valueOf(0).compareTo(quantity(fixture)));
     }
 
     @Test
@@ -106,8 +106,8 @@ class StockReturnWasteConcurrencyTests {
         Fixture fixture = create(StockOperationType.RETURN);
         assertNull(race(() -> service.update(fixture.operationId(), request(fixture, 3)),
                 () -> service.update(fixture.operationId(), request(fixture, 4))));
-        assertEquals(4, operations.findById(fixture.operationId()).orElseThrow().getQuantity());
-        assertEquals(4, quantity(fixture));
+        assertEquals(0,BigDecimal.valueOf(4).compareTo( operations.findById(fixture.operationId()).orElseThrow().getQuantity()));
+        assertEquals(0, BigDecimal.valueOf(4).compareTo(quantity(fixture)));
         assertBalance(fixture, "60");
     }
 
@@ -117,7 +117,7 @@ class StockReturnWasteConcurrencyTests {
         assertNull(race(() -> service.update(fixture.operationId(), request(fixture, 3)),
                 () -> service.delete(fixture.operationId())));
         assertFalse(operations.existsById(fixture.operationId()));
-        assertEquals(10, quantity(fixture));
+        assertEquals(0, BigDecimal.valueOf(10).compareTo(quantity(fixture)));
         assertBalance(fixture, "100");
     }
 
@@ -128,7 +128,7 @@ class StockReturnWasteConcurrencyTests {
                 () -> service.delete(fixture.operationId()));
         assertInstanceOf(ResourceNotFoundException.class, error);
         assertFalse(operations.existsById(fixture.operationId()));
-        assertEquals(0, quantity(fixture));
+        assertEquals(0, BigDecimal.valueOf(0).compareTo(quantity(fixture)));
         assertBalance(fixture, "100");
     }
 
@@ -185,7 +185,7 @@ class StockReturnWasteConcurrencyTests {
                 WarehouseStock stock = new WarehouseStock();
                 stock.setWarehouse(warehouse);
                 stock.setProduct(product);
-                stock.setQuantity(10);
+                stock.setQuantity(BigDecimal.valueOf(10));
                 em.persist(stock);
             }
             em.flush();
@@ -200,7 +200,7 @@ class StockReturnWasteConcurrencyTests {
         dto.setProductId(fixture.productId());
         dto.setWarehouseId(fixture.warehouseId());
         dto.setCustomerId(fixture.customerId());
-        dto.setQuantity(quantity);
+        dto.setQuantity(BigDecimal.valueOf(quantity));
         dto.setOperationDate(LocalDate.now());
         return dto;
     }
@@ -214,7 +214,7 @@ class StockReturnWasteConcurrencyTests {
         return dto;
     }
 
-    private int quantity(Fixture fixture) {
+    private BigDecimal quantity(Fixture fixture) {
         return stocks.findByWarehouseIdAndProductId(fixture.warehouseId(), fixture.productId()).orElseThrow().getQuantity();
     }
 

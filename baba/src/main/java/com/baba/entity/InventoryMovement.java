@@ -1,8 +1,11 @@
 package com.baba.entity;
 
+import jakarta.validation.constraints.DecimalMin;
+
+import java.math.BigDecimal;
+
 import com.baba.enums.MovementType;
 import jakarta.persistence.*;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
 import java.time.LocalDateTime;
@@ -33,9 +36,9 @@ public class InventoryMovement {
     @Column(nullable = false)
     private MovementType type;
 
-    @Min(1)
-    @Column(nullable = false)
-    private int quantity;
+    @DecimalMin(value = "0", inclusive = false)
+    @Column(nullable = false, precision = 12, scale = 3)
+    private BigDecimal quantity = BigDecimal.ZERO;
 
     @NotNull
     @Column(nullable = false)
@@ -66,7 +69,7 @@ public class InventoryMovement {
         return type;
     }
 
-    public int getQuantity() {
+    public BigDecimal getQuantity() {
         return quantity;
     }
 
@@ -94,7 +97,7 @@ public class InventoryMovement {
         this.type = type;
     }
 
-    public void setQuantity(int quantity) {
+    public void setQuantity(BigDecimal quantity) {
         this.quantity = quantity;
     }
 

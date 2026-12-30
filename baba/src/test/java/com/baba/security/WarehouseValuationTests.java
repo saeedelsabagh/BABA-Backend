@@ -39,9 +39,9 @@ class WarehouseValuationTests {
             Product low = product("Low stock item " + System.nanoTime());
             Product enough = product("Enough stock item " + System.nanoTime());
             WarehouseStock first = new WarehouseStock(); first.setWarehouse(warehouse); first.setProduct(low);
-            first.setQuantity(2); first.setLowStockThreshold(3); em.persist(first);
+            first.setQuantity(BigDecimal.valueOf(2)); first.setLowStockThreshold(BigDecimal.valueOf(3)); em.persist(first);
             WarehouseStock second = new WarehouseStock(); second.setWarehouse(warehouse); second.setProduct(enough);
-            second.setQuantity(4); second.setLowStockThreshold(3); em.persist(second);
+            second.setQuantity(BigDecimal.valueOf(4)); second.setLowStockThreshold(BigDecimal.valueOf(3)); em.persist(second);
             em.flush();
             return new Long[]{first.getId(), second.getId()};
         });
@@ -50,7 +50,7 @@ class WarehouseValuationTests {
         assertTrue(alerts.stream().anyMatch(item -> item.getId().equals(ids[0])));
         assertFalse(alerts.stream().anyMatch(item -> item.getId().equals(ids[1])));
         var first = alerts.stream().filter(item -> item.getId().equals(ids[0])).findFirst().orElseThrow();
-        stockService.updateLowStockThreshold(ids[0], 1, first.getVersion());
+        stockService.updateLowStockThreshold(ids[0], BigDecimal.ONE, first.getVersion());
         assertEquals(before, stockService.countLowStockItems());
     }
 
@@ -79,12 +79,12 @@ class WarehouseValuationTests {
             invoice.setType(InvoiceType.BIG_WHOLESALE); invoice.setStatus(InvoiceStatus.CONFIRMED);
             em.persist(invoice);
             InvoiceItem item = new InvoiceItem(); item.setInvoice(invoice); item.setProduct(legacy);
-            item.setProductName(legacy.getName()); item.setQuantity(3);
+            item.setProductName(legacy.getName()); item.setQuantity(BigDecimal.valueOf(3));
             item.setUnitPrice(new BigDecimal("7.25")); item.setLineTotal(new BigDecimal("21.75"));
             em.persist(item);
             InventoryMovement movement = new InventoryMovement(); movement.setWarehouse(warehouse);
             movement.setProduct(legacy); movement.setInvoiceItem(item); movement.setType(MovementType.IN);
-            movement.setQuantity(3); em.persist(movement);
+            movement.setQuantity(BigDecimal.valueOf(3)); em.persist(movement);
             em.flush();
             return new Long[]{warehouse.getId(), supplier.getId(), explicit.getId()};
         });
@@ -118,11 +118,11 @@ class WarehouseValuationTests {
             invoice.setCustomer(supplier); invoice.setDirection(InvoiceDirection.PURCHASE);
             invoice.setType(InvoiceType.SMALL_WHOLESALE); invoice.setStatus(InvoiceStatus.CONFIRMED); em.persist(invoice);
             InvoiceItem item = new InvoiceItem(); item.setInvoice(invoice); item.setProduct(product);
-            item.setProductName(product.getName()); item.setQuantity(1);
+            item.setProductName(product.getName()); item.setQuantity(BigDecimal.valueOf(1));
             item.setUnitPrice(new BigDecimal("8.25")); item.setLineTotal(new BigDecimal("8.25")); em.persist(item);
             InventoryMovement movement = new InventoryMovement(); movement.setWarehouse(em.find(Warehouse.class, ids[0]));
             movement.setProduct(product); movement.setInvoiceItem(item); movement.setType(MovementType.IN);
-            movement.setQuantity(1); em.persist(movement);
+            movement.setQuantity(BigDecimal.valueOf(1)); em.persist(movement);
         });
         WarehouseStockDTO selected = stockService.getWarehouseItems(ids[0]).get(0);
         assertEquals("Valuation trader", selected.getValuationSupplierName());
@@ -185,6 +185,6 @@ class WarehouseValuationTests {
     }
     private void stock(Warehouse warehouse, Product product, int quantity, Long supplierId) {
         WarehouseStock stock = new WarehouseStock(); stock.setWarehouse(warehouse); stock.setProduct(product);
-        stock.setQuantity(quantity); stock.setValuationSupplierId(supplierId); em.persist(stock);
+        stock.setQuantity(BigDecimal.valueOf(quantity)); stock.setValuationSupplierId(supplierId); em.persist(stock);
     }
 }

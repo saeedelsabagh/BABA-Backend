@@ -25,7 +25,7 @@ class InvoiceProductSearchTests {
   Customer c=new Customer();c.setName("Search customer");c.setCategory(CustomerCategory.BIG_WHOLESALE);c.setHasFixedPrices(true);em.persist(c);
   for(int i=0;i<35;i++){
    Product p=new Product();p.setName(String.format("PagingFixture%02d",i));p.setCode("PagingFixture"+i);em.persist(p);
-   WarehouseStock stock=new WarehouseStock();stock.setProduct(p);stock.setWarehouse(w);stock.setQuantity(i==34?0:20);em.persist(stock);
+   WarehouseStock stock=new WarehouseStock();stock.setProduct(p);stock.setWarehouse(w);stock.setQuantity(BigDecimal.valueOf(i==34?0:20));em.persist(stock);
    ProductPrice price=new ProductPrice();price.setProduct(p);price.setCategory(PriceCategory.SMALL_WHOLESALE);price.setPrice(new BigDecimal("15"));em.persist(price);
    CustomerPrice cp=new CustomerPrice();cp.setProduct(p);cp.setCustomer(c);cp.setPrice(new BigDecimal("9"));em.persist(cp);
   }
@@ -38,7 +38,7 @@ class InvoiceProductSearchTests {
   var fixed=search.search("PagingFixture",InvoiceType.BIG_WHOLESALE,InvoiceDirection.SALE,c.getId(),0,25);
   assertEquals(25,fixed.content().size());assertEquals(0,new BigDecimal("9").compareTo(fixed.content().get(0).unitPrice()));
   var purchase=search.search("PagingFixture",InvoiceType.SMALL_WHOLESALE,InvoiceDirection.PURCHASE,c.getId(),0,50);
-  assertEquals(35,purchase.content().size());assertTrue(purchase.content().stream().anyMatch(p->p.quantity()==0));assertFalse(purchase.hasNext());
+  assertEquals(35,purchase.content().size());assertTrue(purchase.content().stream().anyMatch(p->p.quantity().signum()==0));assertFalse(purchase.hasNext());
  }
 
  @Test void wholesaleAndRetailPurchasesFindStockWithoutCustomerPrice(){
@@ -46,13 +46,13 @@ class InvoiceProductSearchTests {
   Customer wholesale=new Customer();wholesale.setName("Wholesale search person");wholesale.setCategory(CustomerCategory.BIG_WHOLESALE);wholesale.setHasFixedPrices(true);em.persist(wholesale);
   Customer retail=new Customer();retail.setName("Retail search person");retail.setCategory(CustomerCategory.SMALL_WHOLESALE);em.persist(retail);
   Product product=new Product();product.setName("UnpricedSearchFixture");product.setPurchasePrice(new BigDecimal("7"));product.setWholesalePrice(new BigDecimal("13"));em.persist(product);
-  WarehouseStock stock=new WarehouseStock();stock.setProduct(product);stock.setWarehouse(warehouse);stock.setQuantity(0);em.persist(stock);
+  WarehouseStock stock=new WarehouseStock();stock.setProduct(product);stock.setWarehouse(warehouse);stock.setQuantity(BigDecimal.valueOf(0));em.persist(stock);
   ProductPrice wholesalePrice=new ProductPrice();wholesalePrice.setProduct(product);wholesalePrice.setCategory(PriceCategory.MEDIUM_WHOLESALE);wholesalePrice.setPrice(new BigDecimal("13"));em.persist(wholesalePrice);
   em.flush();
   var retailPurchase=search.search("UnpricedSearchFixture",InvoiceType.SMALL_WHOLESALE,InvoiceDirection.PURCHASE,retail.getId(),0,25);
-  assertEquals(1,retailPurchase.content().size());assertEquals(0,retailPurchase.content().get(0).quantity());
+  assertEquals(1,retailPurchase.content().size());assertEquals(0,BigDecimal.valueOf(0).compareTo(retailPurchase.content().get(0).quantity()));
   assertEquals(0,new BigDecimal("7").compareTo(retailPurchase.content().get(0).unitPrice()));
-  stock.setQuantity(5);em.flush();
+  stock.setQuantity(BigDecimal.valueOf(5));em.flush();
   var wholesaleSale=search.search("UnpricedSearchFixture",InvoiceType.BIG_WHOLESALE,InvoiceDirection.SALE,wholesale.getId(),0,25);
   assertEquals(1,wholesaleSale.content().size());assertEquals(0,new BigDecimal("13").compareTo(wholesaleSale.content().get(0).unitPrice()));
   CustomerPrice fixedPrice=new CustomerPrice();fixedPrice.setCustomer(wholesale);fixedPrice.setProduct(product);fixedPrice.setPrice(new BigDecimal("11"));em.persist(fixedPrice);em.flush();
@@ -93,6 +93,6 @@ class InvoiceProductSearchTests {
   assertEquals(0,priceFor(inSecond,fallback.getId()).compareTo(new BigDecimal("17")));
  }
 
- private void stock(Warehouse warehouse,Product product,int quantity){WarehouseStock stock=new WarehouseStock();stock.setWarehouse(warehouse);stock.setProduct(product);stock.setQuantity(quantity);em.persist(stock);}
+ private void stock(Warehouse warehouse,Product product,int quantity){WarehouseStock stock=new WarehouseStock();stock.setWarehouse(warehouse);stock.setProduct(product);stock.setQuantity(BigDecimal.valueOf(quantity));em.persist(stock);}
  private BigDecimal priceFor(List<WarehouseStockDTO> rows,Long productId){return rows.stream().filter(row->row.getProductId().equals(productId)).findFirst().orElseThrow().getUnitPrice();}
 }

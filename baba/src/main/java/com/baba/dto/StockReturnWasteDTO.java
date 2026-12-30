@@ -1,5 +1,7 @@
 package com.baba.dto;
 
+import jakarta.validation.constraints.DecimalMin;
+
 import com.baba.enums.StockOperationType;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -22,11 +24,14 @@ public class StockReturnWasteDTO {
     private String customerDisplayName;
     private String invoiceType;
     private LocalDate invoiceDate;
-    private Integer invoiceItemQuantity;
-    private Integer returnedQuantity;
+    @DecimalMin("0")
+    private BigDecimal invoiceItemQuantity;
+    @DecimalMin("0")
+    private BigDecimal returnedQuantity;
     private BigDecimal soldUnitPrice;
     private BigDecimal customerBalanceImpact;
-    private Integer quantity;
+    @DecimalMin(value = "0", inclusive = false)
+    private BigDecimal quantity;
     private LocalDate operationDate;
     private BigDecimal unitCost;
     private BigDecimal totalValue;
@@ -67,16 +72,16 @@ public class StockReturnWasteDTO {
     public void setInvoiceType(String invoiceType) { this.invoiceType = invoiceType; }
     public LocalDate getInvoiceDate() { return invoiceDate; }
     public void setInvoiceDate(LocalDate invoiceDate) { this.invoiceDate = invoiceDate; }
-    public Integer getInvoiceItemQuantity() { return invoiceItemQuantity; }
-    public void setInvoiceItemQuantity(Integer invoiceItemQuantity) { this.invoiceItemQuantity = invoiceItemQuantity; }
-    public Integer getReturnedQuantity() { return returnedQuantity; }
-    public void setReturnedQuantity(Integer returnedQuantity) { this.returnedQuantity = returnedQuantity; }
+    public BigDecimal getInvoiceItemQuantity() { return invoiceItemQuantity; }
+    public void setInvoiceItemQuantity(BigDecimal invoiceItemQuantity) { this.invoiceItemQuantity = invoiceItemQuantity; }
+    public BigDecimal getReturnedQuantity() { return returnedQuantity; }
+    public void setReturnedQuantity(BigDecimal returnedQuantity) { this.returnedQuantity = returnedQuantity; }
     public BigDecimal getSoldUnitPrice() { return soldUnitPrice; }
     public void setSoldUnitPrice(BigDecimal soldUnitPrice) { this.soldUnitPrice = soldUnitPrice; }
     public BigDecimal getCustomerBalanceImpact() { return customerBalanceImpact; }
     public void setCustomerBalanceImpact(BigDecimal customerBalanceImpact) { this.customerBalanceImpact = customerBalanceImpact; }
-    public Integer getQuantity() { return quantity; }
-    public void setQuantity(Integer quantity) { this.quantity = quantity; }
+    public BigDecimal getQuantity() { return quantity; }
+    public void setQuantity(BigDecimal quantity) { this.quantity = quantity; }
     public LocalDate getOperationDate() { return operationDate; }
     public void setOperationDate(LocalDate operationDate) { this.operationDate = operationDate; }
     public BigDecimal getUnitCost() { return unitCost; }

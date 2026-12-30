@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 import java.util.*;
 @Service
 public class InvoiceProductSearchService {
- public record Option(String id,Long productId,String productName,String productCode,Long warehouseId,String warehouseName,int quantity,BigDecimal unitPrice){}
+ public record Option(String id,Long productId,String productName,String productCode,Long warehouseId,String warehouseName,BigDecimal quantity,BigDecimal unitPrice){}
  public record Result(List<Option> content,int page,int size,boolean hasNext){}
  private final EntityManager em;private final CustomerRepository customers;
  public InvoiceProductSearchService(EntityManager em,CustomerRepository customers){this.em=em;this.customers=customers;}

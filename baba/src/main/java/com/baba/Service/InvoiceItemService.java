@@ -49,7 +49,7 @@ public class InvoiceItemService {
         InvoiceItem item = new InvoiceItem();
         item.setProduct(product);
         item.setProductName(product.getName());
-        item.setQuantity(dto.getQuantity() == null ? 0 : dto.getQuantity());
+        item.setQuantity(dto.getQuantity() == null ? BigDecimal.ZERO : dto.getQuantity());
         item.setDiscount(dto.getDiscount() == null
                 ? BigDecimal.ZERO
                 : dto.getDiscount());

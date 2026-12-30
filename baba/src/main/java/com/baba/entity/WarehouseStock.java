@@ -1,7 +1,10 @@
 package com.baba.entity;
 
+import jakarta.validation.constraints.DecimalMin;
+
+import java.math.BigDecimal;
+
 import jakarta.persistence.*;
-import jakarta.validation.constraints.Min;
 
 @Entity
 @Table(
@@ -24,13 +27,13 @@ public class WarehouseStock {
     @JoinColumn(name = "product_id", nullable = false)
     private Product product;
 
-    @Min(0)
-    @Column(nullable = false)
-    private int quantity = 0;
+    @DecimalMin("0")
+    @Column(nullable = false, precision = 12, scale = 3)
+    private BigDecimal quantity = BigDecimal.ZERO;
 
-    @Min(0)
-    @Column(name = "low_stock_threshold", nullable = false, columnDefinition = "integer default 0")
-    private int lowStockThreshold = 0;
+    @DecimalMin("0")
+    @Column(name = "low_stock_threshold", nullable = false, columnDefinition = "decimal(12,3) default 0")
+    private BigDecimal lowStockThreshold = BigDecimal.ZERO;
 
     @Version
     private Long version;
@@ -52,12 +55,12 @@ public class WarehouseStock {
         return product;
     }
 
-    public int getQuantity() {
+    public BigDecimal getQuantity() {
         return quantity;
     }
 
-    public int getLowStockThreshold() { return lowStockThreshold; }
-    public void setLowStockThreshold(int value) { this.lowStockThreshold = value; }
+    public BigDecimal getLowStockThreshold() { return lowStockThreshold; }
+    public void setLowStockThreshold(BigDecimal value) { this.lowStockThreshold = value; }
 
     public Long getValuationSupplierId() { return valuationSupplierId; }
     public void setValuationSupplierId(Long value) { this.valuationSupplierId = value; }
@@ -73,7 +76,7 @@ public class WarehouseStock {
         this.product = product;
     }
 
-    public void setQuantity(int quantity) {
+    public void setQuantity(BigDecimal quantity) {
         this.quantity = quantity;
     }
 }

@@ -33,8 +33,8 @@ public class Product {
     @Column(name = "cost_price", nullable = false, precision = 12, scale = 2)
     private BigDecimal costPrice = BigDecimal.ZERO;
 
-    @Column(nullable = false, precision = 12, scale = 2)
-    private BigDecimal wholesalePrice = BigDecimal.ZERO;
+    @Column(precision = 12, scale = 2)
+    private BigDecimal wholesalePrice;
 
     public Product() {}
 

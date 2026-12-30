@@ -83,7 +83,7 @@ public class CustomerLedgerService {
                 null, t.getPaymentMethod().name(), t.getType().name(), t.getNotes())));
         returns.findByCustomerId(customerId).forEach(r -> {
             BigDecimal credit = r.getType() == StockOperationType.RETURN ? r.getTotalValue()
-                    : r.getSoldUnitPrice().multiply(BigDecimal.valueOf(r.getQuantity()));
+                    : r.getSoldUnitPrice().multiply(r.getQuantity());
             events.add(new Entry("RETURN", r.getId(), r.getOperationNumber(),
                     r.getOperationDate().atTime(LocalTime.MAX), BigDecimal.ZERO, credit,
                     null, null, null, r.getNotes()));

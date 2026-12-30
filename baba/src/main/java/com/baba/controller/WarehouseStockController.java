@@ -46,7 +46,7 @@ public class WarehouseStockController {
         return stockService.countLowStockItems();
     }
 
-    public record LowStockThresholdRequest(Integer threshold, Long version) {}
+    public record LowStockThresholdRequest(java.math.BigDecimal threshold, Long version) {}
 
     @PutMapping("/api/warehouse-stocks/{stockId}/low-stock-threshold")
     public WarehouseStockDTO updateLowStockThreshold(@PathVariable Long stockId,

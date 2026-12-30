@@ -1,7 +1,6 @@
 package com.baba.dto;
 
 import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 
@@ -15,11 +14,11 @@ public class WarehouseStockDTO {
     private Long productId;
 
     @NotNull(message = "Quantity is required")
-    @Min(value = 0, message = "Quantity cannot be negative")
-    private Integer quantity;
+    @DecimalMin(value = "0", message = "Quantity cannot be negative")
+    private BigDecimal quantity;
 
-    @Min(value = 0, message = "Low stock threshold cannot be negative")
-    private Integer lowStockThreshold;
+    @DecimalMin(value = "0", message = "Low stock threshold cannot be negative")
+    private BigDecimal lowStockThreshold;
 
     // يرجع مع بيانات المخزون ويُرسل عند التحديث للتحقق من عدم تغيّره بالتزامن.
     private Long version;
@@ -58,11 +57,11 @@ public class WarehouseStockDTO {
         return productId;
     }
 
-    public Integer getQuantity() {
+    public BigDecimal getQuantity() {
         return quantity;
     }
 
-    public Integer getLowStockThreshold() { return lowStockThreshold; }
+    public BigDecimal getLowStockThreshold() { return lowStockThreshold; }
 
     public Long getVersion() {
         return version;
@@ -96,11 +95,11 @@ public class WarehouseStockDTO {
         this.productId = productId;
     }
 
-    public void setQuantity(Integer quantity) {
+    public void setQuantity(BigDecimal quantity) {
         this.quantity = quantity;
     }
 
-    public void setLowStockThreshold(Integer value) { this.lowStockThreshold = value; }
+    public void setLowStockThreshold(BigDecimal value) { this.lowStockThreshold = value; }
 
     public void setVersion(Long version) {
         this.version = version;

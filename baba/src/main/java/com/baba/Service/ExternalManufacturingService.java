@@ -12,6 +12,7 @@ import com.baba.repository.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -114,29 +115,29 @@ public class ExternalManufacturingService {
         if (dto == null || dto.getManufacturer() == null || dto.getManufacturer().isBlank()) {
             throw new BusinessRuleException("اسم المصنع حقل مطلوب");
         }
-        if (dto.getWastageQuantity() != null && dto.getWastageQuantity() < 0)
+        if (dto.getWastageQuantity() != null && dto.getWastageQuantity().compareTo(BigDecimal.ZERO) < 0)
             throw new BusinessRuleException("كمية الهالك لا يمكن أن تكون سالبة");
         if (dto.getMaterials() == null || dto.getMaterials().isEmpty())
             throw new BusinessRuleException("أضف خامة واحدة على الأقل لأمر التصنيع");
         validateLines(dto.getMaterials(), true);
         validateLines(dto.getProducts(), false);
-        Map<String, Integer> sent = new HashMap<>();
+        Map<String, BigDecimal> sent = new HashMap<>();
         for (ExternalManufacturingLineDTO line : dto.getMaterials()) {
             Long warehouseId = line.getWarehouseId() == null ? dto.getSourceWarehouseId() : line.getWarehouseId();
             if (warehouseId == null) throw new BusinessRuleException("اختر مخزن خروج لكل خامة");
-            sent.merge(stockKey(warehouseId, line.getProductId()), line.getQuantity(), Integer::sum);
+            sent.merge(stockKey(warehouseId, line.getProductId()), line.getQuantity(), BigDecimal::add);
         }
-        Map<String, Integer> returned = new HashMap<>();
+        Map<String, BigDecimal> returned = new HashMap<>();
         for (ExternalManufacturingLineDTO line : safe(dto.getReturns())) {
             if (line.getProductId() == null)
                 throw new BusinessRuleException("المواد المرتجعة يجب أن تكون من خامات الأمر");
             positive(line.getQuantity(), "كمية المرتجع");
             Long warehouseId = line.getWarehouseId() == null ? dto.getSourceWarehouseId() : line.getWarehouseId();
             if (warehouseId == null) throw new BusinessRuleException("اختر مخزن دخول لكل خامة مرتجعة");
-            returned.merge(stockKey(warehouseId, line.getProductId()), line.getQuantity(), Integer::sum);
+            returned.merge(stockKey(warehouseId, line.getProductId()), line.getQuantity(), BigDecimal::add);
         }
         returned.forEach((key, quantity) -> {
-            if (quantity > sent.getOrDefault(key, 0)) throw new BusinessRuleException("كمية المرتجع أكبر من الكمية المرسلة من نفس المخزن");
+            if (quantity.compareTo(sent.getOrDefault(key, BigDecimal.ZERO)) > 0) throw new BusinessRuleException("كمية المرتجع أكبر من الكمية المرسلة من نفس المخزن");
         });
     }
 
@@ -146,7 +147,7 @@ public class ExternalManufacturingService {
             if (line.getProductId() == null) throw new BusinessRuleException("اختر صنفًا لكل صف");
             if (material) {
                 positive(line.getQuantity(), "الكمية المرسلة");
-            } else if (line.getReceivedQuantity() == null || line.getReceivedQuantity() <= 0) {
+            } else if (line.getReceivedQuantity() == null || line.getReceivedQuantity().compareTo(BigDecimal.ZERO) <= 0) {
                 throw new BusinessRuleException("سجل كمية المنتج التي وصلت فعليًا للمخزن");
             }
             if (material && line.getWarehouseId() == null)
@@ -158,8 +159,8 @@ public class ExternalManufacturingService {
         }
     }
 
-    private void positive(Integer value, String label) {
-        if (value == null || value <= 0) throw new BusinessRuleException(label + " يجب أن تكون أكبر من صفر");
+    private void positive(BigDecimal value, String label) {
+        if (value == null || value.compareTo(BigDecimal.ZERO) <= 0) throw new BusinessRuleException(label + " يجب أن تكون أكبر من صفر");
     }
 
     private void applyHeader(ExternalManufacturingOrder order, ExternalManufacturingOrderDTO dto) {
@@ -173,7 +174,7 @@ public class ExternalManufacturingService {
         order.setOrderDate(dto.getOrderDate() == null ? LocalDate.now() : dto.getOrderDate());
         order.setExpectedDeliveryDate(dto.getExpectedDeliveryDate());
         order.setStatus(dto.getStatus() == null ? ExternalManufacturingStatus.IN_PROGRESS : dto.getStatus());
-        order.setWastageQuantity(dto.getWastageQuantity() == null ? 0 : dto.getWastageQuantity());
+        order.setWastageQuantity(dto.getWastageQuantity() == null ? BigDecimal.ZERO : dto.getWastageQuantity());
         order.setNotes(dto.getNotes());
     }
 
@@ -211,43 +212,43 @@ public class ExternalManufacturingService {
     private void applyStock(ExternalManufacturingOrder order, boolean recordMovements) {
         String memo = "أمر تصنيع " + order.getOrderNumber();
         if (order.getStatus() != ExternalManufacturingStatus.CANCELLED) {
-            for (ExternalManufacturingMaterial material : order.getMaterials()) changeStock(material.getWarehouse(), material.getProduct(), -material.getQuantitySent(), memo + " - صرف خامة");
+            for (ExternalManufacturingMaterial material : order.getMaterials()) changeStock(material.getWarehouse(), material.getProduct(), material.getQuantitySent().negate(), memo + " - صرف خامة");
             for (ExternalManufacturingReturn returned : order.getReturns()) changeStock(returned.getWarehouse(), returned.getProduct(), returned.getQuantity(), memo + " - مرتجع خامة");
         }
         for (ExternalManufacturingProduct output : order.getProducts())
-            if (output.getReceivedQuantity() > 0) changeStock(output.getWarehouse(), output.getProduct(), output.getReceivedQuantity(), memo + " - استلام منتج", recordMovements);
+            if (output.getReceivedQuantity().compareTo(BigDecimal.ZERO) > 0) changeStock(output.getWarehouse(), output.getProduct(), output.getReceivedQuantity(), memo + " - استلام منتج", recordMovements);
     }
 
     private void reverseStock(ExternalManufacturingOrder order, String memo) {
         if (order.getStatus() != ExternalManufacturingStatus.CANCELLED) {
             for (ExternalManufacturingMaterial material : order.getMaterials()) changeStock(material.getWarehouse(), material.getProduct(), material.getQuantitySent(), memo + " - عكس صرف خامة");
-            for (ExternalManufacturingReturn returned : order.getReturns()) changeStock(returned.getWarehouse(), returned.getProduct(), -returned.getQuantity(), memo + " - عكس مرتجع خامة");
+            for (ExternalManufacturingReturn returned : order.getReturns()) changeStock(returned.getWarehouse(), returned.getProduct(), returned.getQuantity().negate(), memo + " - عكس مرتجع خامة");
         }
         for (ExternalManufacturingProduct output : order.getProducts())
-            if (output.getReceivedQuantity() > 0) changeStock(output.getWarehouse(), output.getProduct(), -output.getReceivedQuantity(), memo + " - عكس استلام منتج");
+            if (output.getReceivedQuantity().compareTo(BigDecimal.ZERO) > 0) changeStock(output.getWarehouse(), output.getProduct(), output.getReceivedQuantity().negate(), memo + " - عكس استلام منتج");
     }
 
     private void dispatchOutstandingMaterials(ExternalManufacturingOrder order, String memo) {
-        Map<String, Integer> returned = order.getReturns().stream().collect(Collectors.groupingBy(r -> stockKey(r.getWarehouse().getId(), r.getProduct().getId()), Collectors.summingInt(ExternalManufacturingReturn::getQuantity)));
+        Map<String, BigDecimal> returned = order.getReturns().stream().collect(Collectors.groupingBy(r -> stockKey(r.getWarehouse().getId(), r.getProduct().getId()), Collectors.reducing(BigDecimal.ZERO, ExternalManufacturingReturn::getQuantity, BigDecimal::add)));
         for (ExternalManufacturingMaterial material : order.getMaterials()) {
-            int outstanding = material.getQuantitySent() - returned.getOrDefault(stockKey(material.getWarehouse().getId(), material.getProduct().getId()), 0);
-            if (outstanding > 0) changeStock(material.getWarehouse(), material.getProduct(), -outstanding, memo);
+            BigDecimal outstanding = material.getQuantitySent().subtract(returned.getOrDefault(stockKey(material.getWarehouse().getId(), material.getProduct().getId()), BigDecimal.ZERO));
+            if (outstanding.compareTo(BigDecimal.ZERO) > 0) changeStock(material.getWarehouse(), material.getProduct(), outstanding.negate(), memo);
         }
     }
 
     private void restoreOutstandingMaterials(ExternalManufacturingOrder order, String memo) {
-        Map<String, Integer> returned = order.getReturns().stream().collect(Collectors.groupingBy(r -> stockKey(r.getWarehouse().getId(), r.getProduct().getId()), Collectors.summingInt(ExternalManufacturingReturn::getQuantity)));
+        Map<String, BigDecimal> returned = order.getReturns().stream().collect(Collectors.groupingBy(r -> stockKey(r.getWarehouse().getId(), r.getProduct().getId()), Collectors.reducing(BigDecimal.ZERO, ExternalManufacturingReturn::getQuantity, BigDecimal::add)));
         for (ExternalManufacturingMaterial material : order.getMaterials()) {
-            int outstanding = material.getQuantitySent() - returned.getOrDefault(stockKey(material.getWarehouse().getId(), material.getProduct().getId()), 0);
-            if (outstanding > 0) changeStock(material.getWarehouse(), material.getProduct(), outstanding, memo);
+            BigDecimal outstanding = material.getQuantitySent().subtract(returned.getOrDefault(stockKey(material.getWarehouse().getId(), material.getProduct().getId()), BigDecimal.ZERO));
+            if (outstanding.compareTo(BigDecimal.ZERO) > 0) changeStock(material.getWarehouse(), material.getProduct(), outstanding, memo);
         }
     }
 
     private void reverseReceivedProducts(ExternalManufacturingOrder order, String memo) {
         for (ExternalManufacturingProduct output : order.getProducts()) {
-            if (output.getReceivedQuantity() <= 0) continue;
+            if (output.getReceivedQuantity().compareTo(BigDecimal.ZERO) <= 0) continue;
             try {
-                changeStock(output.getWarehouse(), output.getProduct(), -output.getReceivedQuantity(),
+                changeStock(output.getWarehouse(), output.getProduct(), output.getReceivedQuantity().negate(),
                         memo + " - عكس استلام منتج");
             } catch (InsufficientStockException exception) {
                 throw new BusinessRuleException("لا يمكن إلغاء أمر التصنيع: كمية المنتج النهائي المتاحة غير كافية في المخزن.");
@@ -257,27 +258,27 @@ public class ExternalManufacturingService {
 
     private void restoreReceivedProducts(ExternalManufacturingOrder order, String memo) {
         for (ExternalManufacturingProduct output : order.getProducts())
-            if (output.getReceivedQuantity() > 0)
+            if (output.getReceivedQuantity().compareTo(BigDecimal.ZERO) > 0)
                 changeStock(output.getWarehouse(), output.getProduct(), output.getReceivedQuantity(),
                         memo + " - إعادة استلام منتج");
     }
 
-    private void changeStock(Warehouse warehouse, Product product, int delta, String memo) { changeStock(warehouse, product, delta, memo, true); }
-    private void changeStock(Warehouse warehouse, Product product, int delta, String memo, boolean record) {
-        if (delta == 0) return;
+    private void changeStock(Warehouse warehouse, Product product, BigDecimal delta, String memo) { changeStock(warehouse, product, delta, memo, true); }
+    private void changeStock(Warehouse warehouse, Product product, BigDecimal delta, String memo, boolean record) {
+        if (delta.compareTo(BigDecimal.ZERO) == 0) return;
         warehouseRepository.findByIdForUpdate(warehouse.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("المخزن غير موجود: " + warehouse.getId()));
         WarehouseStock stock = stockRepository.findByWarehouseIdAndProductIdForUpdate(warehouse.getId(), product.getId()).orElse(null);
         if (stock == null) {
-            if (delta < 0) throw new InsufficientStockException(product.getId(), warehouse.getId(), -delta, 0);
-            stock = new WarehouseStock(); stock.setWarehouse(warehouse); stock.setProduct(product); stock.setQuantity(0);
+            if (delta.compareTo(BigDecimal.ZERO) < 0) throw new InsufficientStockException(product.getId(), warehouse.getId(), delta.negate(), BigDecimal.ZERO);
+            stock = new WarehouseStock(); stock.setWarehouse(warehouse); stock.setProduct(product); stock.setQuantity(BigDecimal.ZERO);
         }
-        int next = stock.getQuantity() + delta;
-        if (next < 0) throw new InsufficientStockException(product.getId(), warehouse.getId(), -delta, stock.getQuantity());
+        BigDecimal next = stock.getQuantity().add(delta);
+        if (next.compareTo(BigDecimal.ZERO) < 0) throw new InsufficientStockException(product.getId(), warehouse.getId(), delta.negate(), stock.getQuantity());
         stock.setQuantity(next); stockRepository.save(stock);
         if (record) {
             InventoryMovement movement = new InventoryMovement(); movement.setWarehouse(warehouse); movement.setProduct(product);
-            movement.setType(delta > 0 ? MovementType.IN : MovementType.OUT); movement.setQuantity(Math.abs(delta));
+            movement.setType(delta.compareTo(BigDecimal.ZERO) > 0 ? MovementType.IN : MovementType.OUT); movement.setQuantity(delta.abs());
             movement.setCreatedAt(LocalDateTime.now()); movement.setNotes(memo); movementRepository.save(movement);
         }
     }
@@ -291,11 +292,11 @@ public class ExternalManufacturingService {
         dto.setReceivingWarehouseName(order.getProducts().stream().map(p -> p.getWarehouse().getName()).distinct().collect(Collectors.joining("، ")));
         dto.setOrderDate(order.getOrderDate()); dto.setExpectedDeliveryDate(order.getExpectedDeliveryDate()); dto.setStatus(order.getStatus());
         dto.setWastageQuantity(order.getWastageQuantity()); dto.setNotes(order.getNotes());
-        Map<String, Integer> returned = order.getReturns().stream().collect(Collectors.groupingBy(r -> stockKey(r.getWarehouse().getId(), r.getProduct().getId()), Collectors.summingInt(ExternalManufacturingReturn::getQuantity)));
+        Map<String, BigDecimal> returned = order.getReturns().stream().collect(Collectors.groupingBy(r -> stockKey(r.getWarehouse().getId(), r.getProduct().getId()), Collectors.reducing(BigDecimal.ZERO, ExternalManufacturingReturn::getQuantity, BigDecimal::add)));
         dto.setMaterials(order.getMaterials().stream().map(m -> {
             ExternalManufacturingLineDTO line = base(m.getProduct(), m.getWarehouse(), m.getId(), m.getNotes()); line.setQuantity(m.getQuantitySent());
             line.setRemainingQuantity(order.getStatus() == ExternalManufacturingStatus.CANCELLED
-                    ? 0 : m.getQuantitySent() - returned.getOrDefault(stockKey(m.getWarehouse().getId(), m.getProduct().getId()), 0)); return line;
+                    ? BigDecimal.ZERO : m.getQuantitySent().subtract(returned.getOrDefault(stockKey(m.getWarehouse().getId(), m.getProduct().getId()), BigDecimal.ZERO))); return line;
         }).toList());
         dto.setProducts(order.getProducts().stream().map(p -> {
             ExternalManufacturingLineDTO line = base(p.getProduct(), p.getWarehouse(), p.getId(), p.getNotes()); line.setExpectedQuantity(p.getExpectedQuantity()); line.setReceivedQuantity(p.getReceivedQuantity()); return line;

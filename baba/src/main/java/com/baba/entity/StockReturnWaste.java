@@ -1,5 +1,7 @@
 package com.baba.entity;
 
+import jakarta.validation.constraints.DecimalMin;
+
 import com.baba.enums.StockOperationType;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
@@ -39,8 +41,9 @@ public class StockReturnWaste {
     @Column(length = 160)
     private String customerDisplayName;
 
-    @Column(nullable = false)
-    private int quantity;
+    @DecimalMin(value = "0", inclusive = false)
+    @Column(nullable = false, precision = 12, scale = 3)
+    private BigDecimal quantity = BigDecimal.ZERO;
 
     @Column(nullable = false)
     private LocalDate operationDate;
@@ -75,7 +78,7 @@ public class StockReturnWaste {
     public InvoiceItem getInvoiceItem() { return invoiceItem; }
     public Customer getCustomer() { return customer; }
     public String getCustomerDisplayName() { return customerDisplayName; }
-    public int getQuantity() { return quantity; }
+    public BigDecimal getQuantity() { return quantity; }
     public LocalDate getOperationDate() { return operationDate; }
     public BigDecimal getUnitCost() { return unitCost; }
     public BigDecimal getTotalValue() { return totalValue; }
@@ -91,7 +94,7 @@ public class StockReturnWaste {
     public void setInvoiceItem(InvoiceItem invoiceItem) { this.invoiceItem = invoiceItem; }
     public void setCustomer(Customer customer) { this.customer = customer; }
     public void setCustomerDisplayName(String customerDisplayName) { this.customerDisplayName = customerDisplayName; }
-    public void setQuantity(int quantity) { this.quantity = quantity; }
+    public void setQuantity(BigDecimal quantity) { this.quantity = quantity; }
     public void setOperationDate(LocalDate operationDate) { this.operationDate = operationDate; }
     public void setUnitCost(BigDecimal unitCost) { this.unitCost = unitCost; }
     public void setTotalValue(BigDecimal totalValue) { this.totalValue = totalValue; }

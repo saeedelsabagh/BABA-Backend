@@ -39,14 +39,14 @@ class AccountingJourneyTests {
   assertThrows(com.baba.exception.DuplicateResourceException.class,()->products.create(different));
   assertThrows(com.baba.exception.DuplicateResourceException.class,()->products.update(otherId,different));
   Warehouse warehouse=new Warehouse();warehouse.setName("Exact name warehouse");em.persist(warehouse);em.flush();
-  var request=new WarehouseProductCreationService.CreateRequest(name,null,null,null,BigDecimal.ONE,BigDecimal.TEN,BigDecimal.TEN,0,0);
+  var request=new WarehouseProductCreationService.CreateRequest(name,null,null,null,BigDecimal.ONE,BigDecimal.TEN,BigDecimal.TEN,BigDecimal.ZERO,BigDecimal.ZERO);
   assertThrows(com.baba.exception.DuplicateResourceException.class,()->warehouseProducts.create(warehouse.getId(),request));
   String warehouseName="Warehouse Product "+System.nanoTime();
   var created=warehouseProducts.create(warehouse.getId(),new WarehouseProductCreationService.CreateRequest(
-      "  "+warehouseName.replace(" ", "   ")+"  ",null,null,null,BigDecimal.ONE,BigDecimal.TEN,BigDecimal.TEN,0,0));
+      "  "+warehouseName.replace(" ", "   ")+"  ",null,null,null,BigDecimal.ONE,BigDecimal.TEN,BigDecimal.TEN,BigDecimal.ZERO,BigDecimal.ZERO));
   assertEquals(warehouseName,products.getProduct(created.getProductId()).getName());
   warehouseProducts.update(created.getId(),new WarehouseProductCreationService.UpdateRequest(
-      " "+warehouseName.replace(" ", "  ")+" ",null,null,null,BigDecimal.ONE,BigDecimal.TEN,BigDecimal.TEN,0,0,created.getVersion()));
+      " "+warehouseName.replace(" ", "  ")+" ",null,null,null,BigDecimal.ONE,BigDecimal.TEN,BigDecimal.TEN,BigDecimal.ZERO,BigDecimal.ZERO,created.getVersion()));
   assertEquals(warehouseName,products.getProduct(created.getProductId()).getName());
  }
  @Test void dashboardAggregatesPurchasesAndSalesIntoOneCustomerBalance(){
@@ -66,11 +66,11 @@ class AccountingJourneyTests {
  @Test void customerInvoiceCollectionReturnAndStatisticsAgree(){
   Warehouse warehouse=new Warehouse();warehouse.setName("Statistics test warehouse");em.persist(warehouse);
   Product product=new Product();product.setName("Statistics test product");product.setCostPrice(new BigDecimal("10"));em.persist(product);
-  WarehouseStock stock=new WarehouseStock();stock.setWarehouse(warehouse);stock.setProduct(product);stock.setQuantity(10);em.persist(stock);
+  WarehouseStock stock=new WarehouseStock();stock.setWarehouse(warehouse);stock.setProduct(product);stock.setQuantity(BigDecimal.valueOf(10));em.persist(stock);
   ProductPrice price=new ProductPrice();price.setProduct(product);price.setCategory(PriceCategory.MEDIUM_WHOLESALE);price.setPrice(new BigDecimal("40"));em.persist(price);em.flush();
   CustomerDTO customerRequest=new CustomerDTO();customerRequest.setName("Statistics test customer");customerRequest.setCategory(CustomerCategory.MEDIUM_WHOLESALE);customerRequest.setHasFixedPrices(false);customerRequest.setBalance(BigDecimal.ZERO);
   CustomerDTO customer=customers.create(customerRequest);
-  InvoiceItemDTO item=new InvoiceItemDTO();item.setProductId(product.getId());item.setWarehouseId(warehouse.getId());item.setQuantity(3);item.setDiscount(new BigDecimal("5"));
+  InvoiceItemDTO item=new InvoiceItemDTO();item.setProductId(product.getId());item.setWarehouseId(warehouse.getId());item.setQuantity(BigDecimal.valueOf(3));item.setDiscount(new BigDecimal("5"));
   InvoiceDTO request=new InvoiceDTO();request.setInvoiceNumber("STAT-TEST-"+System.nanoTime());request.setCustomerId(customer.getId());request.setType(InvoiceType.MEDIUM_WHOLESALE);request.setDirection(InvoiceDirection.SALE);request.setDiscount(new BigDecimal("5"));request.setItems(java.util.List.of(item));
   InvoiceDTO created=invoices.create(request);amount(invoices.getCustomerInvoiceSummary(customer.getId()).get("invoiceTotal"),"0");invoices.confirmInvoice(created.getId());
   amount(created.getSubtotal(),"115");amount(created.getTotal(),"110");
@@ -78,17 +78,17 @@ class AccountingJourneyTests {
   TransactionDTO payment=new TransactionDTO();payment.setType(TransactionType.INCOME);payment.setPaymentMethod(PaymentMethod.BANK_TRANSFER);payment.setAmount(new BigDecimal("30"));payment.setInvoiceId(created.getId());
   transactions.createCustomerTransaction(customer.getId(),payment,null);
   amount(dashboard.getSummary().get("totalPaid"),"30");amount(dashboard.getSummary().get("outstanding"),"80");
-  StockReturnWasteDTO returned=new StockReturnWasteDTO();returned.setType(StockOperationType.RETURN);returned.setProductId(product.getId());returned.setWarehouseId(warehouse.getId());returned.setCustomerId(customer.getId());returned.setQuantity(1);returned.setOperationDate(LocalDate.now());
+  StockReturnWasteDTO returned=new StockReturnWasteDTO();returned.setType(StockOperationType.RETURN);returned.setProductId(product.getId());returned.setWarehouseId(warehouse.getId());returned.setCustomerId(customer.getId());returned.setQuantity(BigDecimal.valueOf(1));returned.setOperationDate(LocalDate.now());
   StockReturnWasteDTO operation=returns.create(returned);
   amount(operation.getTotalValue(),"40");assertNull(operation.getInvoiceItemId());
   Map<String,Object> customerSummary=invoices.getCustomerInvoiceSummary(customer.getId());amount(customerSummary.get("invoiceTotal"),"110");amount(customerSummary.get("paidTotal"),"30");amount(customerSummary.get("returnTotal"),"40");assertEquals(1L,((Number)customerSummary.get("returnCount")).longValue());
   amount(customers.getCustomer(customer.getId()).getBalance(),"0");
   amount(dashboard.getSummary().get("outstanding"),"40");
-  assertEquals(0,em.find(InvoiceItem.class,created.getItems().get(0).getId()).getReturnedQuantity());
-  assertEquals(8,em.find(WarehouseStock.class,stock.getId()).getQuantity());
-  StockReturnWasteDTO more=new StockReturnWasteDTO();more.setType(StockOperationType.RETURN);more.setProductId(product.getId());more.setWarehouseId(warehouse.getId());more.setCustomerId(customer.getId());more.setQuantity(3);more.setOperationDate(LocalDate.now());StockReturnWasteDTO extra=returns.create(more);
-  assertEquals(11,em.find(WarehouseStock.class,stock.getId()).getQuantity());
-  StockReturnWasteDTO waste=new StockReturnWasteDTO();waste.setType(StockOperationType.WASTE);waste.setProductId(product.getId());waste.setWarehouseId(warehouse.getId());waste.setQuantity(1);waste.setOperationDate(LocalDate.now());
+  assertEquals(0,BigDecimal.ZERO.compareTo(em.find(InvoiceItem.class,created.getItems().get(0).getId()).getReturnedQuantity()));
+  assertEquals(0,BigDecimal.valueOf(8).compareTo(em.find(WarehouseStock.class,stock.getId()).getQuantity()));
+  StockReturnWasteDTO more=new StockReturnWasteDTO();more.setType(StockOperationType.RETURN);more.setProductId(product.getId());more.setWarehouseId(warehouse.getId());more.setCustomerId(customer.getId());more.setQuantity(BigDecimal.valueOf(3));more.setOperationDate(LocalDate.now());StockReturnWasteDTO extra=returns.create(more);
+  assertEquals(0,BigDecimal.valueOf(11).compareTo(em.find(WarehouseStock.class,stock.getId()).getQuantity()));
+  StockReturnWasteDTO waste=new StockReturnWasteDTO();waste.setType(StockOperationType.WASTE);waste.setProductId(product.getId());waste.setWarehouseId(warehouse.getId());waste.setQuantity(BigDecimal.valueOf(1));waste.setOperationDate(LocalDate.now());
   StockReturnWasteDTO wasted=returns.create(waste);amount(wasted.getTotalValue(),"10");amount(dashboard.getSummary().get("totalStockLoss"),"10");returns.delete(wasted.getId());amount(dashboard.getSummary().get("totalStockLoss"),"0");
 
   returns.delete(extra.getId());returns.delete(operation.getId());amount(invoices.getCustomerInvoiceSummary(customer.getId()).get("returnTotal"),"0");
@@ -97,61 +97,61 @@ class AccountingJourneyTests {
  @Test void retailInvoicePaymentsReturnAndWasteAreReflectedInStatistics(){
   Warehouse warehouse=new Warehouse();warehouse.setName("Retail statistics warehouse");em.persist(warehouse);
   Product product=new Product();product.setName("Retail statistics product");product.setCostPrice(new BigDecimal("10"));em.persist(product);
-  WarehouseStock stock=new WarehouseStock();stock.setWarehouse(warehouse);stock.setProduct(product);stock.setQuantity(5);em.persist(stock);
+  WarehouseStock stock=new WarehouseStock();stock.setWarehouse(warehouse);stock.setProduct(product);stock.setQuantity(BigDecimal.valueOf(5));em.persist(stock);
   ProductPrice price=new ProductPrice();price.setProduct(product);price.setCategory(PriceCategory.SMALL_WHOLESALE);price.setPrice(new BigDecimal("25"));em.persist(price);em.flush();
-  InvoiceItemDTO item=new InvoiceItemDTO();item.setProductId(product.getId());item.setWarehouseId(warehouse.getId());item.setQuantity(2);
+  InvoiceItemDTO item=new InvoiceItemDTO();item.setProductId(product.getId());item.setWarehouseId(warehouse.getId());item.setQuantity(BigDecimal.valueOf(2));
   InvoiceDTO sale=new InvoiceDTO();sale.setInvoiceNumber("STAT-RETAIL-"+System.nanoTime());sale.setType(InvoiceType.SMALL_WHOLESALE);sale.setDirection(InvoiceDirection.SALE);sale.setItems(java.util.List.of(item));
   TransactionDTO payment=new TransactionDTO();payment.setType(TransactionType.INCOME);payment.setPaymentMethod(PaymentMethod.CASH);payment.setAmount(new BigDecimal("50"));
   RetailInvoiceRequestDTO retail=new RetailInvoiceRequestDTO();retail.setInvoice(sale);retail.setPayments(java.util.List.of(payment));
   InvoiceDTO created=invoices.createRetailInvoice(retail);assertEquals(InvoiceStatus.CONFIRMED,created.getStatus());amount(created.getTotal(),"50");
   Map<String,Object> before=dashboard.getSummary();amount(before.get("retailSales"),"50");amount(before.get("totalPaid"),"50");amount(before.get("outstanding"),"0");assertEquals(1L,((Number)before.get("retailInvoiceCount")).longValue());
-  StockReturnWasteDTO returned=new StockReturnWasteDTO();returned.setType(StockOperationType.RETURN);returned.setProductId(product.getId());returned.setWarehouseId(warehouse.getId());returned.setQuantity(1);returned.setOperationDate(LocalDate.now());
-  StockReturnWasteDTO operation=returns.create(returned);amount(operation.getTotalValue(),"25");amount(dashboard.getSummary().get("totalReturns"),"25");assertEquals(4,em.find(WarehouseStock.class,stock.getId()).getQuantity());
+  StockReturnWasteDTO returned=new StockReturnWasteDTO();returned.setType(StockOperationType.RETURN);returned.setProductId(product.getId());returned.setWarehouseId(warehouse.getId());returned.setQuantity(BigDecimal.valueOf(1));returned.setOperationDate(LocalDate.now());
+  StockReturnWasteDTO operation=returns.create(returned);amount(operation.getTotalValue(),"25");amount(dashboard.getSummary().get("totalReturns"),"25");assertEquals(0,BigDecimal.valueOf(4).compareTo(em.find(WarehouseStock.class,stock.getId()).getQuantity()));
  }
  @Test void returnCanEnterAnotherWarehouseWithoutChangingTheSaleWarehouse(){
   Warehouse soldFrom=new Warehouse();soldFrom.setName("Return sale warehouse");em.persist(soldFrom);
   Warehouse returnTo=new Warehouse();returnTo.setName("Return destination warehouse");em.persist(returnTo);
   Product product=new Product();product.setName("Cross warehouse return "+System.nanoTime());em.persist(product);
-  WarehouseStock stock=new WarehouseStock();stock.setWarehouse(soldFrom);stock.setProduct(product);stock.setQuantity(5);em.persist(stock);
+  WarehouseStock stock=new WarehouseStock();stock.setWarehouse(soldFrom);stock.setProduct(product);stock.setQuantity(BigDecimal.valueOf(5));em.persist(stock);
   ProductPrice price=new ProductPrice();price.setProduct(product);price.setCategory(PriceCategory.MEDIUM_WHOLESALE);price.setPrice(new BigDecimal("10"));em.persist(price);em.flush();
   CustomerDTO customerRequest=new CustomerDTO();customerRequest.setName("Cross warehouse customer");customerRequest.setCategory(CustomerCategory.MEDIUM_WHOLESALE);
   Long customerId=customers.create(customerRequest).getId();
-  InvoiceItemDTO item=new InvoiceItemDTO();item.setProductId(product.getId());item.setWarehouseId(soldFrom.getId());item.setQuantity(2);
+  InvoiceItemDTO item=new InvoiceItemDTO();item.setProductId(product.getId());item.setWarehouseId(soldFrom.getId());item.setQuantity(BigDecimal.valueOf(2));
   InvoiceDTO request=new InvoiceDTO();request.setInvoiceNumber("CROSS-RETURN-"+System.nanoTime());request.setCustomerId(customerId);request.setType(InvoiceType.MEDIUM_WHOLESALE);request.setDirection(InvoiceDirection.SALE);request.setItems(java.util.List.of(item));
   InvoiceDTO sale=invoices.create(request);invoices.confirmInvoice(sale.getId());
-  StockReturnWasteDTO returned=new StockReturnWasteDTO();returned.setType(StockOperationType.RETURN);returned.setProductId(product.getId());returned.setWarehouseId(returnTo.getId());returned.setCustomerId(customerId);returned.setQuantity(1);returned.setOperationDate(LocalDate.now());
+  StockReturnWasteDTO returned=new StockReturnWasteDTO();returned.setType(StockOperationType.RETURN);returned.setProductId(product.getId());returned.setWarehouseId(returnTo.getId());returned.setCustomerId(customerId);returned.setQuantity(BigDecimal.valueOf(1));returned.setOperationDate(LocalDate.now());
   StockReturnWasteDTO saved=returns.create(returned);em.flush();
   assertEquals(returnTo.getId(),saved.getWarehouseId());
-  assertEquals(3,em.find(WarehouseStock.class,stock.getId()).getQuantity());
-  assertEquals(1,em.createQuery("select s.quantity from WarehouseStock s where s.warehouse.id=:w and s.product.id=:p",Integer.class).setParameter("w",returnTo.getId()).setParameter("p",product.getId()).getSingleResult());
-  assertEquals(0,em.find(InvoiceItem.class,sale.getItems().get(0).getId()).getReturnedQuantity());
-  returned.setQuantity(2);
+  assertEquals(0,BigDecimal.valueOf(3).compareTo(em.find(WarehouseStock.class,stock.getId()).getQuantity()));
+  assertEquals(0,BigDecimal.valueOf(1).compareTo(em.createQuery("select s.quantity from WarehouseStock s where s.warehouse.id=:w and s.product.id=:p",BigDecimal.class).setParameter("w",returnTo.getId()).setParameter("p",product.getId()).getSingleResult()));
+  assertEquals(0,BigDecimal.ZERO.compareTo(em.find(InvoiceItem.class,sale.getItems().get(0).getId()).getReturnedQuantity()));
+  returned.setQuantity(BigDecimal.valueOf(2));
   returns.create(returned);
-  assertEquals(3,em.createQuery("select s.quantity from WarehouseStock s where s.warehouse.id=:w and s.product.id=:p",Integer.class).setParameter("w",returnTo.getId()).setParameter("p",product.getId()).getSingleResult());
+  assertEquals(0,BigDecimal.valueOf(3).compareTo(em.createQuery("select s.quantity from WarehouseStock s where s.warehouse.id=:w and s.product.id=:p",BigDecimal.class).setParameter("w",returnTo.getId()).setParameter("p",product.getId()).getSingleResult()));
  }
  @Test void returnsAndWasteDoNotRequirePriorSalesAndReverseOnEditOrDelete(){
   Warehouse source=new Warehouse();source.setName("Unlinked source "+System.nanoTime());em.persist(source);
   Warehouse destination=new Warehouse();destination.setName("Unlinked destination "+System.nanoTime());em.persist(destination);
   Product product=new Product();product.setName("Unlinked product "+System.nanoTime());product.setCostPrice(BigDecimal.TEN);em.persist(product);
-  WarehouseStock stock=new WarehouseStock();stock.setWarehouse(source);stock.setProduct(product);stock.setQuantity(5);em.persist(stock);
+  WarehouseStock stock=new WarehouseStock();stock.setWarehouse(source);stock.setProduct(product);stock.setQuantity(BigDecimal.valueOf(5));em.persist(stock);
   ProductPrice price=new ProductPrice();price.setProduct(product);price.setCategory(PriceCategory.MEDIUM_WHOLESALE);price.setPrice(new BigDecimal("20"));em.persist(price);
   Customer customer=new Customer();customer.setName("Unlinked customer "+System.nanoTime());customer.setCategory(CustomerCategory.MEDIUM_WHOLESALE);customer.setBalance(new BigDecimal("200"));em.persist(customer);em.flush();
 
-  StockReturnWasteDTO request=new StockReturnWasteDTO();request.setType(StockOperationType.RETURN);request.setProductId(product.getId());request.setWarehouseId(destination.getId());request.setCustomerId(customer.getId());request.setInvoiceItemId(-1L);request.setQuantity(8);request.setOperationDate(LocalDate.now());
+  StockReturnWasteDTO request=new StockReturnWasteDTO();request.setType(StockOperationType.RETURN);request.setProductId(product.getId());request.setWarehouseId(destination.getId());request.setCustomerId(customer.getId());request.setInvoiceItemId(-1L);request.setQuantity(BigDecimal.valueOf(8));request.setOperationDate(LocalDate.now());
   StockReturnWasteDTO returned=returns.create(request);em.flush();amount(returned.getTotalValue(),"160");assertNull(returned.getInvoiceItemId());amount(customer.getBalance(),"40");
-  assertEquals(8,em.createQuery("select s.quantity from WarehouseStock s where s.warehouse.id=:w and s.product.id=:p",Integer.class).setParameter("w",destination.getId()).setParameter("p",product.getId()).getSingleResult());
+  assertEquals(0,BigDecimal.valueOf(8).compareTo(em.createQuery("select s.quantity from WarehouseStock s where s.warehouse.id=:w and s.product.id=:p",BigDecimal.class).setParameter("w",destination.getId()).setParameter("p",product.getId()).getSingleResult()));
   assertEquals(MovementType.IN,em.find(StockReturnWaste.class,returned.getId()).getMovement().getType());
-  request.setInvoiceItemId(null);request.setWarehouseId(source.getId());request.setQuantity(6);
+  request.setInvoiceItemId(null);request.setWarehouseId(source.getId());request.setQuantity(BigDecimal.valueOf(6));
   StockReturnWasteDTO updated=returns.update(returned.getId(),request);em.flush();amount(updated.getTotalValue(),"120");amount(customer.getBalance(),"80");
-  assertEquals(11,stock.getQuantity());
-  returns.delete(returned.getId());amount(customer.getBalance(),"200");assertEquals(5,stock.getQuantity());
+  assertEquals(0,BigDecimal.valueOf(11).compareTo(stock.getQuantity()));
+  returns.delete(returned.getId());amount(customer.getBalance(),"200");assertEquals(0,BigDecimal.valueOf(5).compareTo(stock.getQuantity()));
 
-  request.setType(StockOperationType.WASTE);request.setQuantity(3);
-  StockReturnWasteDTO waste=returns.create(request);em.flush();assertEquals(2,stock.getQuantity());amount(customer.getBalance(),"140");
+  request.setType(StockOperationType.WASTE);request.setQuantity(BigDecimal.valueOf(3));
+  StockReturnWasteDTO waste=returns.create(request);em.flush();assertEquals(0,BigDecimal.valueOf(2).compareTo(stock.getQuantity()));amount(customer.getBalance(),"140");
   assertEquals(MovementType.OUT,em.find(StockReturnWaste.class,waste.getId()).getMovement().getType());
-  request.setQuantity(4);returns.update(waste.getId(),request);em.flush();assertEquals(1,stock.getQuantity());amount(customer.getBalance(),"120");
-  returns.delete(waste.getId());assertEquals(5,stock.getQuantity());amount(customer.getBalance(),"200");
-  request.setCustomerId(null);request.setQuantity(2);StockReturnWasteDTO anonymous=returns.create(request);assertEquals(3,stock.getQuantity());returns.delete(anonymous.getId());assertEquals(5,stock.getQuantity());
-  request.setQuantity(6);assertThrows(com.baba.exception.InsufficientStockException.class,()->returns.create(request));
+  request.setQuantity(BigDecimal.valueOf(4));returns.update(waste.getId(),request);em.flush();assertEquals(0,BigDecimal.valueOf(1).compareTo(stock.getQuantity()));amount(customer.getBalance(),"120");
+  returns.delete(waste.getId());assertEquals(0,BigDecimal.valueOf(5).compareTo(stock.getQuantity()));amount(customer.getBalance(),"200");
+  request.setCustomerId(null);request.setQuantity(BigDecimal.valueOf(2));StockReturnWasteDTO anonymous=returns.create(request);assertEquals(0,BigDecimal.valueOf(3).compareTo(stock.getQuantity()));returns.delete(anonymous.getId());assertEquals(0,BigDecimal.valueOf(5).compareTo(stock.getQuantity()));
+  request.setQuantity(BigDecimal.valueOf(6));assertThrows(com.baba.exception.InsufficientStockException.class,()->returns.create(request));
  }
 }

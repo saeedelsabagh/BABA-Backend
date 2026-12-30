@@ -1,5 +1,9 @@
 package com.baba.entity;
 
+import jakarta.validation.constraints.DecimalMin;
+
+import java.math.BigDecimal;
+
 import jakarta.persistence.*;
 
 @Entity
@@ -21,8 +25,9 @@ public class ExternalManufacturingMaterial {
     @JoinColumn(name = "warehouse_id", nullable = false)
     private Warehouse warehouse;
 
-    @Column(nullable = false)
-    private int quantitySent;
+    @DecimalMin(value = "0", inclusive = false)
+    @Column(nullable = false, precision = 12, scale = 3)
+    private BigDecimal quantitySent = BigDecimal.ZERO;
 
     @Column(length = 1000)
     private String notes;
@@ -31,11 +36,11 @@ public class ExternalManufacturingMaterial {
     public ExternalManufacturingOrder getOrder() { return order; }
     public Product getProduct() { return product; }
     public Warehouse getWarehouse() { return warehouse; }
-    public int getQuantitySent() { return quantitySent; }
+    public BigDecimal getQuantitySent() { return quantitySent; }
     public String getNotes() { return notes; }
     public void setOrder(ExternalManufacturingOrder order) { this.order = order; }
     public void setProduct(Product product) { this.product = product; }
     public void setWarehouse(Warehouse warehouse) { this.warehouse = warehouse; }
-    public void setQuantitySent(int quantitySent) { this.quantitySent = quantitySent; }
+    public void setQuantitySent(BigDecimal quantitySent) { this.quantitySent = quantitySent; }
     public void setNotes(String notes) { this.notes = notes; }
 }

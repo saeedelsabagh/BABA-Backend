@@ -212,7 +212,7 @@ public class InvoiceService {
         for (InvoiceItemDTO itemDTO : request.getItems()) {
             if (itemDTO == null || itemDTO.getWarehouseId() == null
                     || itemDTO.getQuantity() == null
-                    || itemDTO.getQuantity() < 1) {
+                    || itemDTO.getQuantity().signum() <= 0) {
                 throw new BusinessRuleException(
                         "Each item needs a warehouse and a positive quantity"
                 );
@@ -232,7 +232,7 @@ public class InvoiceService {
             }
 
             BigDecimal gross = unitPrice.multiply(
-                    BigDecimal.valueOf(item.getQuantity())
+                    item.getQuantity()
             );
 
             if (itemDiscount.compareTo(gross) > 0) {
@@ -291,7 +291,7 @@ public class InvoiceService {
 
         for (StockRequest stockRequest : stockRequests) {
             WarehouseStock stock = stockRequest.stock();
-            stock.setQuantity(stock.getQuantity() + stockDelta(invoice.getDirection(), stockRequest.quantity()));
+            stock.setQuantity(stock.getQuantity().add(stockDelta(invoice.getDirection(), stockRequest.quantity())));
             if (invoice.getDirection() == InvoiceDirection.PURCHASE && invoice.getCustomer() != null) {
                 stock.setValuationSupplierId(invoice.getCustomer().getId());
             }
@@ -415,7 +415,7 @@ public class InvoiceService {
         for (InvoiceItemDTO itemDTO : request.getItems()) {
             if (itemDTO == null || itemDTO.getWarehouseId() == null
                     || itemDTO.getQuantity() == null
-                    || itemDTO.getQuantity() < 1) {
+                    || itemDTO.getQuantity().signum() <= 0) {
                 throw new BusinessRuleException(
                         "Each item needs a warehouse and a positive quantity"
                 );
@@ -438,11 +438,11 @@ public class InvoiceService {
                 );
             }
 
-            if (existingItem != null && existingItem.getReturnedQuantity() > 0) {
+            if (existingItem != null && existingItem.getReturnedQuantity().compareTo(BigDecimal.ZERO) > 0) {
                 if (!existingItem.getProduct().getId().equals(itemDTO.getProductId())) {
                     throw new BusinessRuleException("لا يمكن تغيير صنف له مرتجع مسجل.");
                 }
-                if (itemDTO.getQuantity() < existingItem.getReturnedQuantity()) {
+                if (itemDTO.getQuantity().compareTo(existingItem.getReturnedQuantity()) < 0) {
                     throw new BusinessRuleException("كمية الفاتورة لا يمكن أن تقل عن الكمية المرتجعة بالفعل.");
                 }
             }
@@ -462,7 +462,7 @@ public class InvoiceService {
                     ? BigDecimal.ZERO
                     : item.getDiscount();
             BigDecimal gross = unitPrice.multiply(
-                    BigDecimal.valueOf(item.getQuantity())
+                    item.getQuantity()
             );
             if (itemDiscount.signum() < 0 || itemDiscount.compareTo(gross) > 0) {
                 throw new BusinessRuleException(
@@ -482,7 +482,7 @@ public class InvoiceService {
         }
 
         for (InvoiceItem existingItem : existingItems) {
-            if (existingItem.getReturnedQuantity() > 0
+            if (existingItem.getReturnedQuantity().compareTo(BigDecimal.ZERO) > 0
                     && preparedItems.stream().noneMatch(prepared -> existingItem.getId().equals(prepared.item().getId()))) {
                 throw new BusinessRuleException("لا يمكن حذف صنف عليه مرتجع مسجل.");
             }
@@ -538,7 +538,7 @@ public class InvoiceService {
 
         for (StockRequest stockRequest : stockRequests) {
             WarehouseStock stock = stockRequest.stock();
-            stock.setQuantity(stock.getQuantity() + stockDelta(invoice.getDirection(), stockRequest.quantity()));
+            stock.setQuantity(stock.getQuantity().add(stockDelta(invoice.getDirection(), stockRequest.quantity())));
             if (invoice.getDirection() == InvoiceDirection.PURCHASE && invoice.getCustomer() != null) {
                 stock.setValuationSupplierId(invoice.getCustomer().getId());
             }
@@ -693,14 +693,14 @@ public class InvoiceService {
                     "Invoice item not found: " + itemId
             );
         }
-        if (replacement.getReturnedQuantity() != null && replacement.getReturnedQuantity() > 0) {
-            int requestedQuantity = itemDTO == null || itemDTO.getQuantity() == null
+        if (replacement.getReturnedQuantity() != null && replacement.getReturnedQuantity().compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal requestedQuantity = itemDTO == null || itemDTO.getQuantity() == null
                     ? replacement.getQuantity() : itemDTO.getQuantity();
             if (itemDTO != null && itemDTO.getProductId() != null
                     && !itemDTO.getProductId().equals(replacement.getProductId())) {
                 throw new BusinessRuleException("لا يمكن تغيير صنف له مرتجع مسجل.");
             }
-            if (requestedQuantity < replacement.getReturnedQuantity()) {
+            if (requestedQuantity.compareTo(replacement.getReturnedQuantity()) < 0) {
                 throw new BusinessRuleException("كمية الفاتورة لا يمكن أن تقل عن الكمية المرتجعة بالفعل.");
             }
         }
@@ -720,7 +720,7 @@ public class InvoiceService {
                 && itemDTO.getWarehouseId() != null
                 && itemDTO.getWarehouseId().equals(replacement.getWarehouseId())
                 && itemDTO.getQuantity() != null
-                && itemDTO.getQuantity().equals(replacement.getQuantity())
+                && itemDTO.getQuantity().compareTo(replacement.getQuantity()) == 0
                 && requestedDiscount.compareTo(currentDiscount) == 0) {
             InvoiceItem entity = findInvoiceItem(
                     invoiceItemRepository.findByInvoiceId(invoiceId), itemId
@@ -748,7 +748,7 @@ public class InvoiceService {
         }
         InvoiceDTO request = convertToDTO(invoice);
         InvoiceItem entity = findInvoiceItem(invoiceItemRepository.findByInvoiceId(invoiceId), itemId);
-        if (entity != null && entity.getReturnedQuantity() > 0) {
+        if (entity != null && entity.getReturnedQuantity().compareTo(BigDecimal.ZERO) > 0) {
             throw new BusinessRuleException("لا يمكن حذف صنف عليه مرتجع مسجل.");
         }
         boolean removed = request.getItems().removeIf(
@@ -940,7 +940,7 @@ public class InvoiceService {
                 );
                 stockNet.add(movement.getType() == MovementType.IN
                         ? movement.getQuantity()
-                        : -movement.getQuantity());
+                        : movement.getQuantity().negate());
             }
 
         }
@@ -950,13 +950,13 @@ public class InvoiceService {
                         .thenComparing(net -> net.product().getId())
         );
         for (InvoiceStockNet net : stockNets) {
-            if (net.quantity() == 0) continue;
+            if (net.quantity().signum() == 0) continue;
 
-            int reverseQuantity = -net.quantity();
-            MovementType reverseType = reverseQuantity > 0
+            BigDecimal reverseQuantity = net.quantity().negate();
+            MovementType reverseType = reverseQuantity.signum() > 0
                     ? MovementType.IN
                     : MovementType.OUT;
-            int quantity = Math.abs(reverseQuantity);
+            BigDecimal quantity = reverseQuantity.abs();
             WarehouseStock stock = findStockForUpdate(
                     net.warehouse().getId(),
                     net.product().getId()
@@ -994,7 +994,7 @@ public class InvoiceService {
                 );
                 stockNet.add(movement.getType() == MovementType.IN
                         ? movement.getQuantity()
-                        : -movement.getQuantity());
+                        : movement.getQuantity().negate());
             }
         }
 
@@ -1003,16 +1003,16 @@ public class InvoiceService {
                         .thenComparing(net -> net.product().getId())
         );
         for (InvoiceStockNet net : stockNets) {
-            if (net.quantity() == 0) continue;
+            if (net.quantity().signum() == 0) continue;
 
-            int reverseQuantity = -net.quantity();
+            BigDecimal reverseQuantity = net.quantity().negate();
             WarehouseStock stock = findStockForUpdate(
                     net.warehouse().getId(), net.product().getId()
             );
-            MovementType reverseType = reverseQuantity > 0
+            MovementType reverseType = reverseQuantity.signum() > 0
                     ? MovementType.IN
                     : MovementType.OUT;
-            int quantity = Math.abs(reverseQuantity);
+            BigDecimal quantity = reverseQuantity.abs();
             applyMovement(stock, reverseType, quantity);
 
             InventoryMovement returnedMovement = new InventoryMovement();
@@ -1050,13 +1050,13 @@ public class InvoiceService {
     private void applyMovement(
             WarehouseStock stock,
             MovementType type,
-            int quantity
+            BigDecimal quantity
     ) {
         if (type == MovementType.IN) {
-            stock.setQuantity(stock.getQuantity() + quantity);
+            stock.setQuantity(stock.getQuantity().add(quantity));
             return;
         }
-        if (stock.getQuantity() < quantity) {
+        if (stock.getQuantity().compareTo(quantity) < 0) {
             throw new InsufficientStockException(
                     stock.getProduct().getId(),
                     stock.getWarehouse().getId(),
@@ -1064,7 +1064,7 @@ public class InvoiceService {
                     stock.getQuantity()
             );
         }
-        stock.setQuantity(stock.getQuantity() - quantity);
+        stock.setQuantity(stock.getQuantity().subtract(quantity));
     }
 
     private void lockAndValidateStock(List<StockRequest> stockRequests, InvoiceDirection direction) {
@@ -1083,16 +1083,16 @@ public class InvoiceService {
                     )
                     .orElseGet(() -> {
                         if (direction != InvoiceDirection.PURCHASE) {
-                            throw new InsufficientStockException(key.productId(), key.warehouseId(), request.quantity(), 0);
+                            throw new InsufficientStockException(key.productId(), key.warehouseId(), request.quantity(), BigDecimal.ZERO);
                         }
                         WarehouseStock newStock = new WarehouseStock();
                         newStock.setWarehouse(lockedWarehouse);
                         newStock.setProduct(productRepository.getReferenceById(key.productId()));
-                        newStock.setQuantity(0);
+                        newStock.setQuantity(BigDecimal.ZERO);
                         return warehouseStockRepository.save(newStock);
                     });
 
-            if (direction == InvoiceDirection.SALE && stock.getQuantity() < request.quantity()) {
+            if (direction == InvoiceDirection.SALE && stock.getQuantity().compareTo(request.quantity()) < 0) {
                 throw new InsufficientStockException(
                         key.productId(),
                         key.warehouseId(),
@@ -1105,8 +1105,8 @@ public class InvoiceService {
         }
     }
 
-    private int stockDelta(InvoiceDirection direction, int quantity) {
-        return direction == InvoiceDirection.PURCHASE ? quantity : -quantity;
+    private BigDecimal stockDelta(InvoiceDirection direction, BigDecimal quantity) {
+        return direction == InvoiceDirection.PURCHASE ? quantity : quantity.negate();
     }
 
     private MovementType movementType(InvoiceDirection direction) {
@@ -1143,7 +1143,7 @@ public class InvoiceService {
         private final Warehouse warehouse;
         private final Product product;
         private final InvoiceItem invoiceItem;
-        private int quantity;
+        private BigDecimal quantity = BigDecimal.ZERO;
 
         private InvoiceStockNet(
                 Warehouse warehouse,
@@ -1158,8 +1158,8 @@ public class InvoiceService {
         private Warehouse warehouse() { return warehouse; }
         private Product product() { return product; }
         private InvoiceItem invoiceItem() { return invoiceItem; }
-        private int quantity() { return quantity; }
-        private void add(int quantity) { this.quantity += quantity; }
+        private BigDecimal quantity() { return quantity; }
+        private void add(BigDecimal quantity) { this.quantity = this.quantity.add(quantity); }
     }
 
     private record PreparedItem(
@@ -1169,7 +1169,7 @@ public class InvoiceService {
 
     private static class StockRequest {
         private final StockKey key;
-        private int quantity;
+        private BigDecimal quantity = BigDecimal.ZERO;
         private WarehouseStock stock;
 
         private StockRequest(StockKey key) {
@@ -1180,7 +1180,7 @@ public class InvoiceService {
             return key;
         }
 
-        private int quantity() {
+        private BigDecimal quantity() {
             return quantity;
         }
 
@@ -1188,8 +1188,8 @@ public class InvoiceService {
             return stock;
         }
 
-        private void addQuantity(int quantity) {
-            this.quantity += quantity;
+        private void addQuantity(BigDecimal quantity) {
+            this.quantity = this.quantity.add(quantity);
         }
 
         private void setStock(WarehouseStock stock) {

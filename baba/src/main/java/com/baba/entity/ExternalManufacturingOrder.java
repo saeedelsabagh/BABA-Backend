@@ -1,5 +1,9 @@
 package com.baba.entity;
 
+import jakarta.validation.constraints.DecimalMin;
+
+import java.math.BigDecimal;
+
 import com.baba.enums.ExternalManufacturingStatus;
 import jakarta.persistence.*;
 import java.time.LocalDate;
@@ -36,8 +40,9 @@ public class ExternalManufacturingOrder {
     @Column(nullable = false, length = 24)
     private ExternalManufacturingStatus status = ExternalManufacturingStatus.IN_PROGRESS;
 
-    @Column(nullable = false)
-    private int wastageQuantity;
+    @DecimalMin("0")
+    @Column(nullable = false, precision = 12, scale = 3)
+    private BigDecimal wastageQuantity = BigDecimal.ZERO;
 
     @Column(length = 1000)
     private String notes;
@@ -59,7 +64,7 @@ public class ExternalManufacturingOrder {
     public LocalDate getOrderDate() { return orderDate; }
     public LocalDate getExpectedDeliveryDate() { return expectedDeliveryDate; }
     public ExternalManufacturingStatus getStatus() { return status; }
-    public int getWastageQuantity() { return wastageQuantity; }
+    public BigDecimal getWastageQuantity() { return wastageQuantity; }
     public String getNotes() { return notes; }
     public List<ExternalManufacturingMaterial> getMaterials() { return materials; }
     public List<ExternalManufacturingProduct> getProducts() { return products; }
@@ -72,6 +77,6 @@ public class ExternalManufacturingOrder {
     public void setOrderDate(LocalDate orderDate) { this.orderDate = orderDate; }
     public void setExpectedDeliveryDate(LocalDate expectedDeliveryDate) { this.expectedDeliveryDate = expectedDeliveryDate; }
     public void setStatus(ExternalManufacturingStatus status) { this.status = status; }
-    public void setWastageQuantity(int wastageQuantity) { this.wastageQuantity = wastageQuantity; }
+    public void setWastageQuantity(BigDecimal wastageQuantity) { this.wastageQuantity = wastageQuantity; }
     public void setNotes(String notes) { this.notes = notes; }
 }

@@ -1,4 +1,5 @@
 package com.baba.security;
+import java.math.BigDecimal;
 import com.baba.Service.RegistrationCodeService;
 import com.baba.entity.User;
 import com.baba.enums.Role;
@@ -56,9 +57,9 @@ class SecurityIntegrationTests {
    var product=new com.baba.entity.Product();product.setName("Manufacturing movement product "+System.nanoTime());privacyEntities.persist(product);
    var warehouse=new com.baba.entity.Warehouse();warehouse.setName("Manufacturing movement warehouse "+System.nanoTime());privacyEntities.persist(warehouse);
    var outgoing=new com.baba.entity.InventoryMovement();outgoing.setProduct(product);outgoing.setWarehouse(warehouse);
-   outgoing.setType(com.baba.enums.MovementType.OUT);outgoing.setQuantity(1);outgoing.setNotes("أمر تصنيع MO-2026-001 - صرف خامة");privacyEntities.persist(outgoing);
+   outgoing.setType(com.baba.enums.MovementType.OUT);outgoing.setQuantity(BigDecimal.valueOf(1));outgoing.setNotes("أمر تصنيع MO-2026-001 - صرف خامة");privacyEntities.persist(outgoing);
    var incoming=new com.baba.entity.InventoryMovement();incoming.setProduct(product);incoming.setWarehouse(warehouse);
-   incoming.setType(com.baba.enums.MovementType.IN);incoming.setQuantity(1);incoming.setNotes("أمر تصنيع MO-2026-001 - استلام منتج");privacyEntities.persist(incoming);
+   incoming.setType(com.baba.enums.MovementType.IN);incoming.setQuantity(BigDecimal.valueOf(1));incoming.setNotes("أمر تصنيع MO-2026-001 - استلام منتج");privacyEntities.persist(incoming);
    privacyEntities.flush();return new long[]{outgoing.getId(),incoming.getId(),product.getId(),warehouse.getId()};
   });
   for(long movementId:List.of(ids[0],ids[1])){
@@ -297,13 +298,13 @@ class SecurityIntegrationTests {
     var product=new com.baba.entity.Product();product.setName("Privacy product");privacyEntities.persist(product);
     var warehouse=new com.baba.entity.Warehouse();warehouse.setName("Privacy warehouse");privacyEntities.persist(warehouse);
     var invoice=new com.baba.entity.Invoice();invoice.setCustomer(hidden);invoice.setInvoiceNumber("INV-PRIVATE-PROOF");invoice.setType(com.baba.enums.InvoiceType.MEDIUM_WHOLESALE);invoice.setStatus(com.baba.enums.InvoiceStatus.CONFIRMED);invoice.setTotal(new java.math.BigDecimal("50"));privacyEntities.persist(invoice);
-    var item=new com.baba.entity.InvoiceItem();item.setInvoice(invoice);item.setProduct(product);item.setProductName(product.getName());item.setQuantity(1);item.setUnitPrice(new java.math.BigDecimal("50"));item.setLineTotal(new java.math.BigDecimal("50"));privacyEntities.persist(item);
+    var item=new com.baba.entity.InvoiceItem();item.setInvoice(invoice);item.setProduct(product);item.setProductName(product.getName());item.setQuantity(BigDecimal.valueOf(1));item.setUnitPrice(new java.math.BigDecimal("50"));item.setLineTotal(new java.math.BigDecimal("50"));privacyEntities.persist(item);
     var transaction=new com.baba.entity.Transaction();transaction.setCustomer(hidden);transaction.setInvoice(invoice);transaction.setType(com.baba.enums.TransactionType.INCOME);transaction.setPaymentMethod(com.baba.enums.PaymentMethod.BANK_TRANSFER);transaction.setAmount(new java.math.BigDecimal("10"));transaction.setNotes("PRIVATE-PROOF");privacyEntities.persist(transaction);
     var indirect=new com.baba.entity.Transaction();indirect.setCustomer(visible);indirect.setInvoice(invoice);indirect.setType(com.baba.enums.TransactionType.INCOME);indirect.setPaymentMethod(com.baba.enums.PaymentMethod.BANK_TRANSFER);indirect.setAmount(new java.math.BigDecimal("5"));indirect.setNotes("PRIVATE-PROOF-INDIRECT");privacyEntities.persist(indirect);
     var receipt=new com.baba.entity.Receipt();receipt.setCustomer(hidden);receipt.setInvoice(invoice);receipt.setReceiptNumber("RC-PRIVATE-PROOF");receipt.setAmount(new java.math.BigDecimal("10"));receipt.setPaymentMethod(com.baba.enums.PaymentMethod.BANK_TRANSFER);privacyEntities.persist(receipt);
     var price=new com.baba.entity.CustomerPrice();price.setCustomer(hidden);price.setProduct(product);price.setPrice(new java.math.BigDecimal("9"));privacyEntities.persist(price);
-    var movement=new com.baba.entity.InventoryMovement();movement.setProduct(product);movement.setWarehouse(warehouse);movement.setInvoiceItem(item);movement.setType(com.baba.enums.MovementType.OUT);movement.setQuantity(1);movement.setNotes("PRIVATE-PROOF");privacyEntities.persist(movement);
-    var waste=new com.baba.entity.StockReturnWaste();waste.setOperationNumber("W-PRIVATE-PROOF");waste.setType(com.baba.enums.StockOperationType.WASTE);waste.setProduct(product);waste.setWarehouse(warehouse);waste.setCustomer(hidden);waste.setCustomerDisplayName("PRIVATE-PROOF");waste.setQuantity(1);waste.setOperationDate(java.time.LocalDate.now());waste.setNotes("PRIVATE-PROOF");privacyEntities.persist(waste);
+    var movement=new com.baba.entity.InventoryMovement();movement.setProduct(product);movement.setWarehouse(warehouse);movement.setInvoiceItem(item);movement.setType(com.baba.enums.MovementType.OUT);movement.setQuantity(BigDecimal.valueOf(1));movement.setNotes("PRIVATE-PROOF");privacyEntities.persist(movement);
+    var waste=new com.baba.entity.StockReturnWaste();waste.setOperationNumber("W-PRIVATE-PROOF");waste.setType(com.baba.enums.StockOperationType.WASTE);waste.setProduct(product);waste.setWarehouse(warehouse);waste.setCustomer(hidden);waste.setCustomerDisplayName("PRIVATE-PROOF");waste.setQuantity(BigDecimal.valueOf(1));waste.setOperationDate(java.time.LocalDate.now());waste.setNotes("PRIVATE-PROOF");privacyEntities.persist(waste);
     privacyEntities.flush();return new long[]{invoice.getId(),item.getId(),transaction.getId(),receipt.getId(),price.getId(),movement.getId(),waste.getId(),product.getId(),warehouse.getId()};
    });
   }finally{org.springframework.security.core.context.SecurityContextHolder.clearContext();}

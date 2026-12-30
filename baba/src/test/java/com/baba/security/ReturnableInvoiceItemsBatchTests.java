@@ -71,7 +71,7 @@ class ReturnableInvoiceItemsBatchTests {
                 "invoice, items and warehouse lookup must be batched: " + statistics.getPrepareStatementCount());
         assertEquals(List.of(available.getId(), noMovement.getId()),
                 defaults.stream().map(ReturnableInvoiceItemDTO::getInvoiceItemId).toList());
-        assertEquals(3, defaults.get(0).getAvailableQuantity());
+        assertEquals(0,BigDecimal.valueOf(3).compareTo( defaults.get(0).getAvailableQuantity()));
         assertEquals(second.getId(), defaults.get(0).getWarehouseId());
         assertNull(defaults.get(1).getWarehouseId());
 
@@ -100,14 +100,14 @@ class ReturnableInvoiceItemsBatchTests {
 
     private InvoiceItem item(Invoice invoice, Product product, int quantity, int returned) {
         InvoiceItem value = new InvoiceItem(); value.setInvoice(invoice); value.setProduct(product);
-        value.setProductName(product.getName()); value.setQuantity(quantity);
-        value.setReturnedQuantity(returned); value.setUnitPrice(BigDecimal.ONE);
+        value.setProductName(product.getName()); value.setQuantity(BigDecimal.valueOf(quantity));
+        value.setReturnedQuantity(BigDecimal.valueOf(returned)); value.setUnitPrice(BigDecimal.ONE);
         value.setLineTotal(BigDecimal.valueOf(quantity)); em.persist(value); return value;
     }
 
     private void movement(InvoiceItem item, Warehouse warehouse, MovementType type, LocalDateTime at) {
         InventoryMovement value = new InventoryMovement(); value.setInvoiceItem(item);
         value.setProduct(item.getProduct()); value.setWarehouse(warehouse);
-        value.setType(type); value.setQuantity(1); value.setCreatedAt(at); em.persist(value);
+        value.setType(type); value.setQuantity(BigDecimal.valueOf(1)); value.setCreatedAt(at); em.persist(value);
     }
 }

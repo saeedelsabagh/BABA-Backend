@@ -16,6 +16,7 @@ import com.baba.repository.WarehouseStockRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -100,15 +101,15 @@ public class InventoryMovementService {
                 movement.getWarehouse().getId(),
                 movement.getProduct().getId()
         );
-        int oldDelta = signedQuantity(movement.getType(), movement.getQuantity());
-        int newDelta = signedQuantity(dto.getType(), dto.getQuantity());
-        int correction = newDelta - oldDelta;
+        BigDecimal oldDelta = signedQuantity(movement.getType(), movement.getQuantity());
+        BigDecimal newDelta = signedQuantity(dto.getType(), dto.getQuantity());
+        BigDecimal correction = newDelta.subtract(oldDelta);
 
-        if (correction > 0) {
-            stock.setQuantity(stock.getQuantity() + correction);
-        } else if (correction < 0) {
-            int quantityToRemove = -correction;
-            if (stock.getQuantity() < quantityToRemove) {
+        if (correction.signum() > 0) {
+            stock.setQuantity(stock.getQuantity().add(correction));
+        } else if (correction.signum() < 0) {
+            BigDecimal quantityToRemove = correction.negate();
+            if (stock.getQuantity().compareTo(quantityToRemove) < 0) {
                 throw new InsufficientStockException(
                         movement.getProduct().getId(),
                         movement.getWarehouse().getId(),
@@ -116,7 +117,7 @@ public class InventoryMovementService {
                         stock.getQuantity()
                 );
             }
-            stock.setQuantity(stock.getQuantity() - quantityToRemove);
+            stock.setQuantity(stock.getQuantity().subtract(quantityToRemove));
         }
 
         movement.setType(dto.getType());
@@ -136,17 +137,17 @@ public class InventoryMovementService {
                 movement.getProduct().getId()
         );
 
-        int reverseDelta = -signedQuantity(movement.getType(), movement.getQuantity());
-        if (reverseDelta > 0) {
-            stock.setQuantity(stock.getQuantity() + reverseDelta);
-        } else if (reverseDelta < 0) {
-            int quantityToRemove = -reverseDelta;
-            if (stock.getQuantity() < quantityToRemove) {
+        BigDecimal reverseDelta = signedQuantity(movement.getType(), movement.getQuantity()).negate();
+        if (reverseDelta.signum() > 0) {
+            stock.setQuantity(stock.getQuantity().add(reverseDelta));
+        } else if (reverseDelta.signum() < 0) {
+            BigDecimal quantityToRemove = reverseDelta.negate();
+            if (stock.getQuantity().compareTo(quantityToRemove) < 0) {
                 throw new BusinessRuleException(
                         "This movement cannot be deleted because the added stock has already been used"
                 );
             }
-            stock.setQuantity(stock.getQuantity() - quantityToRemove);
+            stock.setQuantity(stock.getQuantity().subtract(quantityToRemove));
         }
 
         movementRepository.delete(movement);
@@ -202,7 +203,7 @@ public class InventoryMovementService {
                     "Product, warehouse, movement type, and quantity are required"
             );
         }
-        if (dto.getQuantity() < 1) {
+        if (dto.getQuantity().signum() <= 0) {
             throw new BusinessRuleException("Movement quantity must be positive");
         }
         if (dto.getType() == MovementType.ADJUSTMENT) {
@@ -245,12 +246,12 @@ public class InventoryMovementService {
         }
     }
 
-    private void applyStockChange(WarehouseStock stock, MovementType type, int quantity) {
+    private void applyStockChange(WarehouseStock stock, MovementType type, BigDecimal quantity) {
         if (type == MovementType.IN) {
-            stock.setQuantity(stock.getQuantity() + quantity);
+            stock.setQuantity(stock.getQuantity().add(quantity));
             return;
         }
-        if (stock.getQuantity() < quantity) {
+        if (stock.getQuantity().compareTo(quantity) < 0) {
             throw new InsufficientStockException(
                     stock.getProduct().getId(),
                     stock.getWarehouse().getId(),
@@ -258,11 +259,11 @@ public class InventoryMovementService {
                     stock.getQuantity()
             );
         }
-        stock.setQuantity(stock.getQuantity() - quantity);
+        stock.setQuantity(stock.getQuantity().subtract(quantity));
     }
 
-    private int signedQuantity(MovementType type, int quantity) {
-        return type == MovementType.IN ? quantity : -quantity;
+    private BigDecimal signedQuantity(MovementType type, BigDecimal quantity) {
+        return type == MovementType.IN ? quantity : quantity.negate();
     }
 
     private WarehouseStock findStockForUpdate(Long warehouseId, Long productId) {

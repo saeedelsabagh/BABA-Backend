@@ -1,7 +1,10 @@
 package com.baba.dto;
 
+import jakarta.validation.constraints.DecimalMin;
+
+import java.math.BigDecimal;
+
 import com.baba.enums.MovementType;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -23,8 +26,8 @@ public class InventoryMovementDTO {
     private MovementType type;
 
     @NotNull(message = "Quantity is required")
-    @Min(value = 1, message = "Quantity must be at least 1")
-    private Integer quantity;
+    @DecimalMin(value = "0", inclusive = false, message = "Quantity must be greater than 0")
+    private BigDecimal quantity;
 
     private LocalDateTime createdAt;
 
@@ -54,7 +57,7 @@ public class InventoryMovementDTO {
         return type;
     }
 
-    public Integer getQuantity() {
+    public BigDecimal getQuantity() {
         return quantity;
     }
 
@@ -94,7 +97,7 @@ public class InventoryMovementDTO {
         this.type = type;
     }
 
-    public void setQuantity(Integer quantity) {
+    public void setQuantity(BigDecimal quantity) {
         this.quantity = quantity;
     }
 

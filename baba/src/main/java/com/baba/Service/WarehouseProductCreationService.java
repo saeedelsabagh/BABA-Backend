@@ -33,12 +33,12 @@ public class WarehouseProductCreationService {
     }
 
     public record CreateRequest(String name, String unit, String code, String description,
-            BigDecimal purchasePrice, BigDecimal wholesalePrice, BigDecimal retailPrice, Integer quantity,
-            Integer lowStockThreshold) {}
+            BigDecimal purchasePrice, BigDecimal wholesalePrice, BigDecimal retailPrice, BigDecimal quantity,
+            BigDecimal lowStockThreshold) {}
 
     public record UpdateRequest(String name, String unit, String code, String description,
             BigDecimal purchasePrice, BigDecimal wholesalePrice, BigDecimal retailPrice,
-            Integer quantity, Integer lowStockThreshold, Long version) {}
+            BigDecimal quantity, BigDecimal lowStockThreshold, Long version) {}
 
     @Transactional
     public WarehouseStockDTO create(Long warehouseId, CreateRequest request) {
@@ -47,10 +47,10 @@ public class WarehouseProductCreationService {
                 || (request.unit() != null && request.unit().length() > 80)
                 || (request.code() != null && request.code().length() > 80)
                 || (request.description() != null && request.description().length() > 255)
-                || request.quantity() == null || request.quantity() < 0
-                || (request.lowStockThreshold() != null && request.lowStockThreshold() < 0)
+                || request.quantity() == null || request.quantity().signum() < 0
+                || (request.lowStockThreshold() != null && request.lowStockThreshold().signum() < 0)
                 || request.purchasePrice() == null || request.purchasePrice().signum() < 0
-                || request.wholesalePrice() == null || request.wholesalePrice().signum() < 0
+                || (request.wholesalePrice() != null && request.wholesalePrice().signum() < 0)
                 || request.retailPrice() == null || request.retailPrice().signum() < 0) {
             throw new BusinessRuleException("Product, non-negative quantity, and non-negative prices are required");
         }
@@ -73,7 +73,7 @@ public class WarehouseProductCreationService {
         stock.setWarehouseId(warehouseId);
         stock.setProductId(productId);
         stock.setQuantity(request.quantity());
-        stock.setLowStockThreshold(request.lowStockThreshold() == null ? 0 : request.lowStockThreshold());
+        stock.setLowStockThreshold(request.lowStockThreshold() == null ? BigDecimal.ZERO : request.lowStockThreshold());
         return stocks.addProductToWarehouse(stock);
     }
 
@@ -84,10 +84,10 @@ public class WarehouseProductCreationService {
                 || (request.unit() != null && request.unit().length() > 80)
                 || (request.code() != null && request.code().length() > 80)
                 || (request.description() != null && request.description().length() > 255)
-                || request.quantity() == null || request.quantity() < 0 || request.version() == null
-                || (request.lowStockThreshold() != null && request.lowStockThreshold() < 0)
+                || request.quantity() == null || request.quantity().signum() < 0 || request.version() == null
+                || (request.lowStockThreshold() != null && request.lowStockThreshold().signum() < 0)
                 || request.purchasePrice() == null || request.purchasePrice().signum() < 0
-                || request.wholesalePrice() == null || request.wholesalePrice().signum() < 0
+                || (request.wholesalePrice() != null && request.wholesalePrice().signum() < 0)
                 || request.retailPrice() == null || request.retailPrice().signum() < 0) {
             throw new BusinessRuleException("Product, non-negative quantity, and non-negative prices are required");
         }
@@ -116,17 +116,22 @@ public class WarehouseProductCreationService {
     }
 
     private void updatePrice(Long productId, PriceCategory category, BigDecimal amount) {
+        ProductPriceDTO existing = prices.getProductPrices(productId).stream()
+                .filter(item -> item.getCategory() == category).findFirst().orElse(null);
+        if (amount == null) {
+            if (existing != null) prices.delete(existing.getId());
+            return;
+        }
         ProductPriceDTO price = new ProductPriceDTO();
         price.setProductId(productId);
         price.setCategory(category);
         price.setPrice(amount);
-        ProductPriceDTO existing = prices.getProductPrices(productId).stream()
-                .filter(item -> item.getCategory() == category).findFirst().orElse(null);
         if (existing == null) prices.create(price);
         else prices.update(existing.getId(), price);
     }
 
     private void createPrice(Long productId, PriceCategory category, BigDecimal amount) {
+        if (amount == null) return;
         ProductPriceDTO price = new ProductPriceDTO();
         price.setProductId(productId);
         price.setCategory(category);

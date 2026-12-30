@@ -108,7 +108,7 @@ class InvoiceItemWarehouseBatchTests {
 
     private InvoiceItem item(Invoice invoice, Product product) {
         InvoiceItem value = new InvoiceItem(); value.setInvoice(invoice); value.setProduct(product);
-        value.setProductName(product.getName()); value.setQuantity(1);
+        value.setProductName(product.getName()); value.setQuantity(BigDecimal.valueOf(1));
         value.setUnitPrice(BigDecimal.ONE); value.setLineTotal(BigDecimal.ONE);
         em.persist(value); return value;
     }
@@ -116,7 +116,7 @@ class InvoiceItemWarehouseBatchTests {
     private void movement(InvoiceItem item, Warehouse warehouse, MovementType type, LocalDateTime at) {
         InventoryMovement value = new InventoryMovement(); value.setInvoiceItem(item);
         value.setProduct(item.getProduct()); value.setWarehouse(warehouse);
-        value.setType(type); value.setQuantity(1); value.setCreatedAt(at); em.persist(value);
+        value.setType(type); value.setQuantity(BigDecimal.valueOf(1)); value.setCreatedAt(at); em.persist(value);
     }
 
     private InvoiceDTO find(java.util.List<InvoiceDTO> invoices, Long id) {
