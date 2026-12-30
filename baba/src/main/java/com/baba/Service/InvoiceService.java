@@ -17,8 +17,6 @@ import com.baba.enums.InvoiceStatus;
 import com.baba.enums.InvoiceType;
 import com.baba.enums.MovementType;
 import com.baba.exception.BusinessRuleException;
-import com.baba.exception.DuplicateResourceException;
-import com.baba.exception.InsufficientStockException;
 import com.baba.exception.ResourceNotFoundException;
 import com.baba.repository.CustomerRepository;
 import com.baba.repository.InventoryMovementRepository;
@@ -185,61 +183,26 @@ public class InvoiceService {
 
     @Transactional
     public InvoiceDTO create(InvoiceDTO request) {
-        if (request == null || request.getItems() == null
-                || request.getItems().isEmpty()) {
-            throw new BusinessRuleException(
-                    "Invoice must contain at least one item"
-            );
-        }
-
-        if (request.getInvoiceNumber() == null
-                || request.getInvoiceNumber().isBlank()) {
-            throw new BusinessRuleException("Invoice number is required");
-        }
-
-        if (invoiceRepository.existsByInvoiceNumber(request.getInvoiceNumber())) {
-            throw new DuplicateResourceException(
-                    "Invoice number already exists: "
-                            + request.getInvoiceNumber()
-            );
-        }
-
+        if (request == null) request = new InvoiceDTO();
+        if (request.getItems() == null) request.setItems(new ArrayList<>());
         Invoice invoice = convertToEntity(request);
         List<PreparedItem> preparedItems = new ArrayList<>();
         List<StockRequest> stockRequests = new ArrayList<>();
         BigDecimal subtotal = BigDecimal.ZERO;
 
         for (InvoiceItemDTO itemDTO : request.getItems()) {
-            if (itemDTO == null || itemDTO.getWarehouseId() == null
-                    || itemDTO.getQuantity() == null
-                    || itemDTO.getQuantity().signum() <= 0) {
-                throw new BusinessRuleException(
-                        "Each item needs a warehouse and a positive quantity"
-                );
+            if (itemDTO == null) continue;
+            if (itemDTO.getWarehouseId() == null || itemDTO.getProductId() == null) {
+                throw new BusinessRuleException("Each item needs a product and a warehouse");
             }
-
             InvoiceItem item = invoiceItemService.convertToEntity(itemDTO);
-            BigDecimal unitPrice = getUnitPrice(invoice, item.getProduct());
-
+            BigDecimal unitPrice = itemDTO.getUnitPrice() == null
+                    ? getUnitPrice(invoice, item.getProduct()) : itemDTO.getUnitPrice();
             BigDecimal itemDiscount = item.getDiscount() == null
-                    ? BigDecimal.ZERO
-                    : item.getDiscount();
-
-            if (itemDiscount.signum() < 0) {
-                throw new BusinessRuleException(
-                        "Item discount cannot be negative"
-                );
-            }
-
+                    ? BigDecimal.ZERO : item.getDiscount();
             BigDecimal gross = unitPrice.multiply(
-                    item.getQuantity()
+                    item.getQuantity() == null ? BigDecimal.ZERO : item.getQuantity()
             );
-
-            if (itemDiscount.compareTo(gross) > 0) {
-                throw new BusinessRuleException(
-                        "Item discount cannot exceed the item amount"
-                );
-            }
 
             item.setUnitPrice(unitPrice);
             item.setDiscount(itemDiscount);
@@ -267,15 +230,16 @@ public class InvoiceService {
                                 stockRequest.key().productId())
         );
 
-        lockAndValidateStock(stockRequests, invoice.getDirection());
+        // Duplicate lines were already summed per warehouse/product in
+        // stockRequests. A cancelled invoice deducts nothing, so it is
+        // not checked; every other sale (wholesale draft/confirmed and
+        // retail, which goes through here) is checked before saving.
+        lockAndValidateStock(stockRequests, invoice.getDirection(),
+                invoice.getStatus() != InvoiceStatus.CANCELLED);
 
-        BigDecimal invoiceDiscount = invoice.getDiscount();
-        if (invoiceDiscount.signum() < 0
-                || invoiceDiscount.compareTo(subtotal) > 0) {
-            throw new BusinessRuleException(
-                    "Invoice discount cannot exceed the invoice subtotal"
-            );
-        }
+        BigDecimal invoiceDiscount = invoice.getDiscount() == null
+                ? BigDecimal.ZERO : invoice.getDiscount();
+        invoice.setDiscount(invoiceDiscount);
 
         invoice.setSubtotal(subtotal);
         invoice.setTotal(subtotal.subtract(invoiceDiscount));
@@ -289,15 +253,17 @@ public class InvoiceService {
             savedItems.add(invoiceItemRepository.save(item));
         }
 
+        boolean cancelled = savedInvoice.getStatus() == InvoiceStatus.CANCELLED;
         for (StockRequest stockRequest : stockRequests) {
+            if (cancelled) break;
             WarehouseStock stock = stockRequest.stock();
-            stock.setQuantity(stock.getQuantity().add(stockDelta(invoice.getDirection(), stockRequest.quantity())));
+            stock.setQuantity(zero(stock.getQuantity()).add(stockDelta(invoice.getDirection(), stockRequest.quantity())));
             if (invoice.getDirection() == InvoiceDirection.PURCHASE && invoice.getCustomer() != null) {
                 stock.setValuationSupplierId(invoice.getCustomer().getId());
             }
         }
 
-        for (int i = 0; i < preparedItems.size(); i++) {
+        for (int i = 0; i < preparedItems.size() && !cancelled; i++) {
             PreparedItem preparedItem = preparedItems.get(i);
             InvoiceItem savedItem = savedItems.get(i);
 
@@ -320,90 +286,38 @@ public class InvoiceService {
 
     @Transactional
     public InvoiceDTO createRetailInvoice(RetailInvoiceRequestDTO request) {
-        if (request == null || request.getInvoice() == null
-                || request.getPayments() == null || request.getPayments().isEmpty()) {
-            throw new BusinessRuleException(
-                    "Retail invoice and at least one payment are required"
-            );
-        }
-        if (request.getInvoice().getCustomerId() != null
-                || request.getInvoice().getType() != InvoiceType.SMALL_WHOLESALE
-                || request.getInvoice().getDirection() == InvoiceDirection.PURCHASE) {
-            throw new BusinessRuleException(
-                    "The retail sales flow requires a customer-free retail invoice"
-            );
-        }
-
+        if (request == null) request = new RetailInvoiceRequestDTO();
+        if (request.getInvoice() == null) request.setInvoice(new InvoiceDTO());
+        if (request.getPayments() == null) request.setPayments(new ArrayList<>());
         InvoiceDTO savedInvoice = create(request.getInvoice());
-        BigDecimal paid = BigDecimal.ZERO;
         for (var payment : request.getPayments()) {
-            if (payment == null
-                    || payment.getType() != com.baba.enums.TransactionType.INCOME
-                    || payment.getAmount() == null
-                    || payment.getAmount().signum() <= 0) {
-                throw new BusinessRuleException(
-                        "Each retail payment must be a positive income transaction"
-                );
-            }
-            paid = paid.add(payment.getAmount());
-        }
-        if (paid.compareTo(savedInvoice.getTotal()) != 0) {
-            throw new BusinessRuleException(
-                    "Retail payments must equal the invoice total"
-            );
-        }
-
-        for (var payment : request.getPayments()) {
+            if (payment == null) continue;
             transactionService.createRetailTransaction(savedInvoice.getId(), payment);
         }
+        if (savedInvoice.getStatus() == InvoiceStatus.CANCELLED) return savedInvoice;
         return confirmInvoice(savedInvoice.getId());
     }
 
     @Transactional
     public InvoiceDTO updateInvoice(Long invoiceId, InvoiceDTO request) {
-        if (request == null || request.getItems() == null
-                || request.getItems().isEmpty()) {
-            throw new BusinessRuleException(
-                    "Invoice must contain at least one item"
-            );
-        }
-
         Invoice invoice = findInvoiceForUpdate(invoiceId);
         if (invoice.getStatus() == InvoiceStatus.CANCELLED) {
-            throw new BusinessRuleException(
-                    "A cancelled invoice cannot be edited"
-            );
+            throw new BusinessRuleException("A cancelled invoice cannot be edited");
         }
-
+        if (request == null) request = convertToDTO(invoice);
+        if (request.getItems() == null) request.setItems(new ArrayList<>());
         String invoiceNumber = request.getInvoiceNumber() == null
                 ? invoice.getInvoiceNumber()
                 : request.getInvoiceNumber().trim();
-        if (invoiceNumber.isBlank()) {
-            throw new BusinessRuleException("Invoice number is required");
+        if (request.getDirection() != null) invoice.setDirection(request.getDirection());
+        if (request.getCustomerId() != null) {
+            Long customerId = request.getCustomerId();
+            invoice.setCustomer(customerRepository.findById(customerId)
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                            "Customer not found: " + customerId)));
         }
-        if (invoiceRepository.existsByInvoiceNumberAndIdNot(
-                invoiceNumber, invoiceId)) {
-            throw new DuplicateResourceException(
-                    "Invoice number already exists: " + invoiceNumber
-            );
-        }
-        if (request.getDirection() != null && request.getDirection() != invoice.getDirection()) {
-            throw new BusinessRuleException("لا يمكن تغيير اتجاه الفاتورة بعد إنشائها.");
-        }
-        if (request.getCustomerId() != null
-                && (invoice.getCustomer() == null
-                || !request.getCustomerId().equals(invoice.getCustomer().getId()))) {
-            throw new BusinessRuleException(
-                    "Customer cannot be changed while editing an invoice"
-            );
-        }
-        if (request.getType() != null && request.getType() != invoice.getType()) {
-            throw new BusinessRuleException(
-                    "Invoice type cannot be changed while editing an invoice"
-            );
-        }
-        invoice.setUseCustomerPrices(invoice.getType() == InvoiceType.BIG_WHOLESALE
-                && invoice.getCustomer() != null
+        if (request.getType() != null) invoice.setType(request.getType());
+        invoice.setUseCustomerPrices(invoice.getCustomer() != null
                 && invoice.getCustomer().hasFixedPrices());
 
         List<InvoiceItem> existingItems =
@@ -413,12 +327,9 @@ public class InvoiceService {
         BigDecimal subtotal = BigDecimal.ZERO;
 
         for (InvoiceItemDTO itemDTO : request.getItems()) {
-            if (itemDTO == null || itemDTO.getWarehouseId() == null
-                    || itemDTO.getQuantity() == null
-                    || itemDTO.getQuantity().signum() <= 0) {
-                throw new BusinessRuleException(
-                        "Each item needs a warehouse and a positive quantity"
-                );
+            if (itemDTO == null) continue;
+            if (itemDTO.getWarehouseId() == null || itemDTO.getProductId() == null) {
+                throw new BusinessRuleException("Each item needs a product and a warehouse");
             }
 
             if (itemDTO.getId() != null) {
@@ -438,15 +349,6 @@ public class InvoiceService {
                 );
             }
 
-            if (existingItem != null && existingItem.getReturnedQuantity().compareTo(BigDecimal.ZERO) > 0) {
-                if (!existingItem.getProduct().getId().equals(itemDTO.getProductId())) {
-                    throw new BusinessRuleException("لا يمكن تغيير صنف له مرتجع مسجل.");
-                }
-                if (itemDTO.getQuantity().compareTo(existingItem.getReturnedQuantity()) < 0) {
-                    throw new BusinessRuleException("كمية الفاتورة لا يمكن أن تقل عن الكمية المرتجعة بالفعل.");
-                }
-            }
-
             InvoiceItem values = invoiceItemService.convertToEntity(itemDTO);
             InvoiceItem item = existingItem == null ? values : existingItem;
             item.setInvoice(invoice);
@@ -457,18 +359,16 @@ public class InvoiceService {
             item.setNotes(values.getNotes());
             item.setActive(true);
 
-            BigDecimal unitPrice = getUnitPrice(invoice, item.getProduct());
-            BigDecimal itemDiscount = item.getDiscount() == null
-                    ? BigDecimal.ZERO
-                    : item.getDiscount();
-            BigDecimal gross = unitPrice.multiply(
-                    item.getQuantity()
-            );
-            if (itemDiscount.signum() < 0 || itemDiscount.compareTo(gross) > 0) {
-                throw new BusinessRuleException(
-                        "Item discount cannot exceed the item amount"
-                );
+            if (itemDTO.getReturnedQuantity() != null) {
+                item.setReturnedQuantity(itemDTO.getReturnedQuantity());
             }
+            BigDecimal unitPrice = itemDTO.getUnitPrice() == null
+                    ? getUnitPrice(invoice, item.getProduct()) : itemDTO.getUnitPrice();
+            BigDecimal itemDiscount = item.getDiscount() == null
+                    ? BigDecimal.ZERO : item.getDiscount();
+            BigDecimal gross = unitPrice.multiply(
+                    item.getQuantity() == null ? BigDecimal.ZERO : item.getQuantity()
+            );
 
             item.setUnitPrice(unitPrice);
             item.setLineTotal(gross.subtract(itemDiscount));
@@ -481,12 +381,22 @@ public class InvoiceService {
             subtotal = subtotal.add(item.getLineTotal());
         }
 
-        for (InvoiceItem existingItem : existingItems) {
-            if (existingItem.getReturnedQuantity().compareTo(BigDecimal.ZERO) > 0
-                    && preparedItems.stream().noneMatch(prepared -> existingItem.getId().equals(prepared.item().getId()))) {
-                throw new BusinessRuleException("لا يمكن حذف صنف عليه مرتجع مسجل.");
-            }
-        }
+        stockRequests.sort(
+                Comparator.comparing(
+                                (StockRequest stockRequest) ->
+                                        stockRequest.key().warehouseId()
+                        )
+                        .thenComparing(stockRequest ->
+                                stockRequest.key().productId())
+        );
+        // Judge the edit by its net stock difference per
+        // warehouse/product (new effect minus the old invoice's net
+        // movement effect) before reversing anything: re-saving the
+        // same sale quantity or reducing it is never blocked, while
+        // increasing the outgoing quantity beyond the current
+        // availability is. This also covers direction changes and
+        // removed lines (e.g. removing a purchase line deducts).
+        validateInvoiceUpdateStock(invoice, existingItems, stockRequests);
 
         // Reverse the old invoice's net stock effect, preserving its movement history.
         reverseInvoiceMovements(invoice, existingItems);
@@ -497,25 +407,9 @@ public class InvoiceService {
             }
         }
 
-        stockRequests.sort(
-                Comparator.comparing(
-                                (StockRequest stockRequest) ->
-                                        stockRequest.key().warehouseId()
-                        )
-                        .thenComparing(stockRequest ->
-                                stockRequest.key().productId())
-        );
-        lockAndValidateStock(stockRequests, invoice.getDirection());
-
         BigDecimal discount = request.getDiscount() == null
-                ? invoice.getDiscount()
+                ? zero(invoice.getDiscount())
                 : request.getDiscount();
-        if (discount == null || discount.signum() < 0
-                || discount.compareTo(subtotal) > 0) {
-            throw new BusinessRuleException(
-                    "Invoice discount cannot exceed the invoice subtotal"
-            );
-        }
 
         invoice.setInvoiceNumber(invoiceNumber);
         if (request.getCreatedAt() != null) {
@@ -538,7 +432,7 @@ public class InvoiceService {
 
         for (StockRequest stockRequest : stockRequests) {
             WarehouseStock stock = stockRequest.stock();
-            stock.setQuantity(stock.getQuantity().add(stockDelta(invoice.getDirection(), stockRequest.quantity())));
+            stock.setQuantity(zero(stock.getQuantity()).add(stockDelta(invoice.getDirection(), stockRequest.quantity())));
             if (invoice.getDirection() == InvoiceDirection.PURCHASE && invoice.getCustomer() != null) {
                 stock.setValuationSupplierId(invoice.getCustomer().getId());
             }
@@ -590,10 +484,6 @@ public class InvoiceService {
             return convertToDTO(invoice);
         }
 
-        if (stockReturnWasteService.hasReturnsForInvoice(invoiceId)) {
-            throw new BusinessRuleException("احذف عمليات المرتجع المرتبطة بالفاتورة أولًا قبل إلغائها.");
-        }
-
         List<InvoiceItem> items = invoiceItemRepository.findByInvoiceId(invoiceId);
         reverseInvoiceNetMovements(invoice, items);
 
@@ -609,15 +499,27 @@ public class InvoiceService {
     public InvoiceDTO deleteInvoice(Long invoiceId) {
         Invoice invoice = findInvoiceForUpdate(invoiceId);
         List<InvoiceItem> items = invoiceItemRepository.findByInvoiceId(invoiceId);
+        List<Long> itemIds = items.stream().map(InvoiceItem::getId).toList();
 
-        stockReturnWasteService.deleteForInvoiceItems(items.stream().map(InvoiceItem::getId).toList());
+        // Judge the return/waste reversals together with the invoice's
+        // own stock reversal as one net amount per warehouse/product,
+        // so deleting a sale whose returned goods were used elsewhere
+        // is not blocked by a leg the sale reversal itself offsets.
+        List<StockGuard.Leg> reversalLegs = new ArrayList<>(
+                stockReturnWasteService.lockAndReverseStockLegsForInvoiceItems(itemIds));
+        List<InvoiceStockNet> stockNets = invoice.getStatus() == InvoiceStatus.CANCELLED
+                ? List.of() : invoiceStockNets(items);
+        reversalLegs.addAll(reverseLegs(stockNets));
+        validateNetStockDeductions(reversalLegs);
+
+        stockReturnWasteService.deleteForInvoiceItemsWithPrevalidatedStock(itemIds);
 
         transactionService.deleteTransactionsForInvoice(invoiceId);
         receiptRepository.deleteAll(receiptRepository.findByInvoiceId(invoiceId));
         receiptRepository.flush();
 
         if (invoice.getStatus() != InvoiceStatus.CANCELLED) {
-            reverseInvoiceNetMovements(invoice, items);
+            applyInvoiceNetReversal(invoice, stockNets);
         }
         if (invoice.getDirection() == InvoiceDirection.PURCHASE) clearPurchaseSupplier(invoice, items);
         for (InvoiceItem item : items) {
@@ -649,17 +551,37 @@ public class InvoiceService {
             throw new BusinessRuleException("Customer ID is required");
         }
         List<Invoice> customerInvoices = invoiceRepository.findByCustomerId(customerId);
-        List<Long> customerItemIds = customerInvoices.stream()
-                .flatMap(invoice -> invoiceItemRepository.findByInvoiceId(invoice.getId()).stream())
-                .map(InvoiceItem::getId).toList();
-        stockReturnWasteService.deleteForInvoiceItems(customerItemIds);
+        Map<Long, List<InvoiceItem>> itemsByInvoice = new java.util.LinkedHashMap<>();
         for (Invoice invoice : customerInvoices) {
-            List<InvoiceItem> items = invoiceItemRepository.findByInvoiceId(invoice.getId());
+            itemsByInvoice.put(invoice.getId(),
+                    invoiceItemRepository.findByInvoiceId(invoice.getId()));
+        }
+        List<Long> customerItemIds = itemsByInvoice.values().stream()
+                .flatMap(List::stream).map(InvoiceItem::getId).toList();
+
+        // One combined net check across every invoice reversal and
+        // return/waste reversal, per warehouse/product, before deleting.
+        List<StockGuard.Leg> reversalLegs = new ArrayList<>(
+                stockReturnWasteService.lockAndReverseStockLegsForInvoiceItems(customerItemIds));
+        Map<Long, List<InvoiceStockNet>> stockNetsByInvoice = new java.util.LinkedHashMap<>();
+        for (Invoice invoice : customerInvoices) {
+            if (invoice.getStatus() == InvoiceStatus.CANCELLED) continue;
+            List<InvoiceStockNet> stockNets =
+                    invoiceStockNets(itemsByInvoice.get(invoice.getId()));
+            stockNetsByInvoice.put(invoice.getId(), stockNets);
+            reversalLegs.addAll(reverseLegs(stockNets));
+        }
+        validateNetStockDeductions(reversalLegs);
+
+        stockReturnWasteService.deleteForInvoiceItemsWithPrevalidatedStock(customerItemIds);
+        for (Invoice invoice : customerInvoices) {
+            List<InvoiceItem> items = itemsByInvoice.get(invoice.getId());
             if (invoice.getDirection() == InvoiceDirection.PURCHASE) clearPurchaseSupplier(invoice, items);
 
             // Cancelled invoices already returned their net stock when they were cancelled.
             if (invoice.getStatus() != InvoiceStatus.CANCELLED) {
-                reverseInvoiceNetMovements(invoice, items);
+                applyInvoiceNetReversal(invoice,
+                        stockNetsByInvoice.getOrDefault(invoice.getId(), List.of()));
             }
 
             for (InvoiceItem item : items) {
@@ -693,19 +615,8 @@ public class InvoiceService {
                     "Invoice item not found: " + itemId
             );
         }
-        if (replacement.getReturnedQuantity() != null && replacement.getReturnedQuantity().compareTo(BigDecimal.ZERO) > 0) {
-            BigDecimal requestedQuantity = itemDTO == null || itemDTO.getQuantity() == null
-                    ? replacement.getQuantity() : itemDTO.getQuantity();
-            if (itemDTO != null && itemDTO.getProductId() != null
-                    && !itemDTO.getProductId().equals(replacement.getProductId())) {
-                throw new BusinessRuleException("لا يمكن تغيير صنف له مرتجع مسجل.");
-            }
-            if (requestedQuantity.compareTo(replacement.getReturnedQuantity()) < 0) {
-                throw new BusinessRuleException("كمية الفاتورة لا يمكن أن تقل عن الكمية المرتجعة بالفعل.");
-            }
-        }
         if (itemDTO == null) {
-            throw new BusinessRuleException("Invoice item data is required");
+            return convertToDTO(invoice);
         }
 
         // Saving only a note must not reverse and recreate invoice stock movements.
@@ -721,7 +632,15 @@ public class InvoiceService {
                 && itemDTO.getWarehouseId().equals(replacement.getWarehouseId())
                 && itemDTO.getQuantity() != null
                 && itemDTO.getQuantity().compareTo(replacement.getQuantity()) == 0
-                && requestedDiscount.compareTo(currentDiscount) == 0) {
+                && requestedDiscount.compareTo(currentDiscount) == 0
+                && (itemDTO.getUnitPrice() == null
+                        || (replacement.getUnitPrice() != null
+                                && itemDTO.getUnitPrice().compareTo(replacement.getUnitPrice()) == 0))
+                && (itemDTO.getProductName() == null
+                        || itemDTO.getProductName().equals(replacement.getProductName()))
+                && (itemDTO.getReturnedQuantity() == null
+                        || (replacement.getReturnedQuantity() != null
+                                && itemDTO.getReturnedQuantity().compareTo(replacement.getReturnedQuantity()) == 0))) {
             InvoiceItem entity = findInvoiceItem(
                     invoiceItemRepository.findByInvoiceId(invoiceId), itemId
             );
@@ -747,10 +666,6 @@ public class InvoiceService {
             throw new BusinessRuleException("A cancelled invoice cannot be edited");
         }
         InvoiceDTO request = convertToDTO(invoice);
-        InvoiceItem entity = findInvoiceItem(invoiceItemRepository.findByInvoiceId(invoiceId), itemId);
-        if (entity != null && entity.getReturnedQuantity().compareTo(BigDecimal.ZERO) > 0) {
-            throw new BusinessRuleException("لا يمكن حذف صنف عليه مرتجع مسجل.");
-        }
         boolean removed = request.getItems().removeIf(
                 item -> itemId != null && itemId.equals(item.getId())
         );
@@ -759,84 +674,38 @@ public class InvoiceService {
                     "Invoice item not found: " + itemId
             );
         }
-        if (request.getItems().isEmpty()) {
-            throw new BusinessRuleException(
-                    "The last item cannot be removed; cancel the invoice instead"
-            );
-        }
         return updateInvoice(invoiceId, request);
     }
 
     public Invoice convertToEntity(InvoiceDTO dto) {
-        if (dto == null) {
-            throw new BusinessRuleException("Invoice data is required");
-        }
-
-        InvoiceDirection direction = dto.getDirection() == null
-                ? InvoiceDirection.SALE : dto.getDirection();
+        InvoiceDTO values = dto == null ? new InvoiceDTO() : dto;
+        InvoiceDirection direction = values.getDirection() == null
+                ? InvoiceDirection.SALE : values.getDirection();
         Customer customer = null;
-        InvoiceType actualType;
-
-        if (direction == InvoiceDirection.PURCHASE) {
-            if (dto.getCustomerId() == null) {
-                throw new BusinessRuleException("اختار العميل الذي تشتري منه.");
-            }
-            customer = customerRepository.findById(dto.getCustomerId())
-                    .orElseThrow(() -> new ResourceNotFoundException("العميل المحدد غير موجود."));
-            if (!customer.isVisible() || customer.getCategory() == null) {
-                throw new BusinessRuleException("العميل المحدد غير متاح للشراء.");
-            }
-            actualType = InvoiceType.valueOf(customer.getCategory().name());
-        } else if (dto.getCustomerId() == null) {
-            if (dto.getType() != InvoiceType.SMALL_WHOLESALE) {
-                throw new BusinessRuleException(
-                        "A customer is required for big and medium invoices"
-                );
-            }
-            actualType = InvoiceType.SMALL_WHOLESALE;
-        } else {
-            customer = customerRepository.findById(dto.getCustomerId())
+        if (values.getCustomerId() != null) {
+            customer = customerRepository.findById(values.getCustomerId())
                     .orElseThrow(() -> new ResourceNotFoundException(
-                            "Customer not found: " + dto.getCustomerId()
-                    ));
-
-            if (!customer.isVisible()) {
-                throw new BusinessRuleException(
-                        "Hidden customer cannot be used for a new invoice"
-                );
-            }
-
-            CustomerCategory category = customer.getCategory();
-            if (category == null) {
-                throw new BusinessRuleException(
-                        "Customer category is required"
-                );
-            }
-
-            actualType = InvoiceType.valueOf(category.name());
-            if (dto.getType() != null && dto.getType() != actualType) {
-                throw new BusinessRuleException(
-                        "Invoice type does not match the customer's category"
-                );
-            }
+                            "Customer not found: " + values.getCustomerId()));
         }
-
+        InvoiceType actualType = values.getType() != null ? values.getType()
+                : customer != null && customer.getCategory() != null
+                        ? InvoiceType.valueOf(customer.getCategory().name())
+                        : InvoiceType.SMALL_WHOLESALE;
         Invoice invoice = new Invoice();
-        invoice.setInvoiceNumber(dto.getInvoiceNumber());
+        invoice.setInvoiceNumber(values.getInvoiceNumber() == null
+                ? "" : values.getInvoiceNumber().trim());
         invoice.setCustomer(customer);
         invoice.setType(actualType);
         invoice.setDirection(direction);
-        invoice.setUseCustomerPrices(actualType == InvoiceType.BIG_WHOLESALE
-                && customer != null
-                && customer.hasFixedPrices());
-        invoice.setStatus(direction == InvoiceDirection.SALE && actualType != InvoiceType.SMALL_WHOLESALE
-                ? InvoiceStatus.DRAFT : InvoiceStatus.CONFIRMED);
-        invoice.setCreatedAt(LocalDateTime.now());
-        invoice.setDiscount(dto.getDiscount() == null
-                ? BigDecimal.ZERO
-                : dto.getDiscount());
-        invoice.setNotes(dto.getNotes());
-
+        invoice.setUseCustomerPrices(customer != null && customer.hasFixedPrices());
+        invoice.setStatus(values.getStatus() != null ? values.getStatus()
+                : direction == InvoiceDirection.SALE && actualType != InvoiceType.SMALL_WHOLESALE
+                        ? InvoiceStatus.DRAFT : InvoiceStatus.CONFIRMED);
+        invoice.setCreatedAt(values.getCreatedAt() == null
+                ? LocalDateTime.now() : values.getCreatedAt());
+        invoice.setDiscount(values.getDiscount() == null
+                ? BigDecimal.ZERO : values.getDiscount());
+        invoice.setNotes(values.getNotes());
         return invoice;
     }
 
@@ -922,34 +791,50 @@ public class InvoiceService {
         return null;
     }
 
-    private void reverseInvoiceMovements(Invoice invoice, List<InvoiceItem> items) {
+    /**
+     * Net stock effect of an invoice's movements, summed per
+     * warehouse/product across all of its lines.
+     */
+    private List<InvoiceStockNet> invoiceStockNets(List<InvoiceItem> items) {
         List<InvoiceStockNet> stockNets = new ArrayList<>();
         for (InvoiceItem item : items) {
             for (InventoryMovement movement :
                     movementRepository.findByInvoiceItemId(item.getId())) {
-                if (movement.getType() == MovementType.ADJUSTMENT) {
-                    throw new BusinessRuleException(
-                            "Invoice cannot be edited while it has adjustment movements"
-                    );
-                }
                 InvoiceStockNet stockNet = findOrCreateStockNet(
                         stockNets,
                         movement.getWarehouse(),
                         movement.getProduct(),
                         movement.getInvoiceItem()
                 );
-                stockNet.add(movement.getType() == MovementType.IN
-                        ? movement.getQuantity()
-                        : movement.getQuantity().negate());
+                stockNet.add(movement.getType() == MovementType.OUT
+                        ? zero(movement.getQuantity()).negate()
+                        : zero(movement.getQuantity()));
             }
-
         }
-
         stockNets.sort(
                 Comparator.comparing((InvoiceStockNet net) -> net.warehouse().getId())
                         .thenComparing(net -> net.product().getId())
         );
-        for (InvoiceStockNet net : stockNets) {
+        return stockNets;
+    }
+
+    /** Signed legs that undo the given net stock effects. */
+    private List<StockGuard.Leg> reverseLegs(List<InvoiceStockNet> stockNets) {
+        return stockNets.stream()
+                .map(net -> StockGuard.Leg.of(net.warehouse(), net.product(),
+                        net.quantity().negate()))
+                .toList();
+    }
+
+    /**
+     * Reversal leg of an invoice edit. Availability was already judged
+     * on the edit's combined net difference in
+     * {@link #validateInvoiceUpdateStock}, so this leg alone (which may
+     * deduct, e.g. reversing a purchase that is immediately re-applied)
+     * is not checked again.
+     */
+    private void reverseInvoiceMovements(Invoice invoice, List<InvoiceItem> items) {
+        for (InvoiceStockNet net : invoiceStockNets(items)) {
             if (net.quantity().signum() == 0) continue;
 
             BigDecimal reverseQuantity = net.quantity().negate();
@@ -976,32 +861,19 @@ public class InvoiceService {
         }
     }
 
+    /**
+     * Cancellation reversal: returning a sale's stock is never blocked;
+     * reversing a purchase deducts and must fit the available quantity.
+     * All warehouse/product nets are validated before any is applied.
+     */
     private void reverseInvoiceNetMovements(Invoice invoice, List<InvoiceItem> items) {
-        List<InvoiceStockNet> stockNets = new ArrayList<>();
-        for (InvoiceItem item : items) {
-            for (InventoryMovement movement :
-                    movementRepository.findByInvoiceItemId(item.getId())) {
-                if (movement.getType() == MovementType.ADJUSTMENT) {
-                    throw new BusinessRuleException(
-                            "Invoice cannot be cancelled while it has adjustment movements"
-                    );
-                }
-                InvoiceStockNet stockNet = findOrCreateStockNet(
-                        stockNets,
-                        movement.getWarehouse(),
-                        movement.getProduct(),
-                        movement.getInvoiceItem()
-                );
-                stockNet.add(movement.getType() == MovementType.IN
-                        ? movement.getQuantity()
-                        : movement.getQuantity().negate());
-            }
-        }
+        List<InvoiceStockNet> stockNets = invoiceStockNets(items);
+        validateNetStockDeductions(reverseLegs(stockNets));
+        applyInvoiceNetReversal(invoice, stockNets);
+    }
 
-        stockNets.sort(
-                Comparator.comparing((InvoiceStockNet net) -> net.warehouse().getId())
-                        .thenComparing(net -> net.product().getId())
-        );
+    /** Applies a reversal whose net deduction was already validated. */
+    private void applyInvoiceNetReversal(Invoice invoice, List<InvoiceStockNet> stockNets) {
         for (InvoiceStockNet net : stockNets) {
             if (net.quantity().signum() == 0) continue;
 
@@ -1052,56 +924,101 @@ public class InvoiceService {
             MovementType type,
             BigDecimal quantity
     ) {
-        if (type == MovementType.IN) {
-            stock.setQuantity(stock.getQuantity().add(quantity));
-            return;
-        }
-        if (stock.getQuantity().compareTo(quantity) < 0) {
-            throw new InsufficientStockException(
-                    stock.getProduct().getId(),
-                    stock.getWarehouse().getId(),
-                    quantity,
-                    stock.getQuantity()
-            );
-        }
-        stock.setQuantity(stock.getQuantity().subtract(quantity));
+        BigDecimal delta = type == MovementType.OUT ? zero(quantity).negate() : zero(quantity);
+        stock.setQuantity(zero(stock.getQuantity()).add(delta));
     }
 
-    private void lockAndValidateStock(List<StockRequest> stockRequests, InvoiceDirection direction) {
+    /**
+     * Locks each warehouse/stock row in key order and rejects a net
+     * deduction above the available quantity before anything is applied.
+     * A missing stock row means zero available and is not created here.
+     */
+    private void validateNetStockDeductions(List<StockGuard.Leg> legs) {
+        for (StockGuard.Leg leg : StockGuard.aggregate(legs)) {
+            Warehouse lockedWarehouse = warehouseRepository.findByIdForUpdate(leg.warehouseId())
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                            "Warehouse not found: " + leg.warehouseId()));
+            WarehouseStock stock = warehouseStockRepository
+                    .findByWarehouseIdAndProductIdForUpdate(leg.warehouseId(), leg.productId())
+                    .orElse(null);
+            StockGuard.Leg named = leg.withWarehouseName(lockedWarehouse.getName());
+            if (named.productName() == null) {
+                named = named.withProductName(productRepository.findById(leg.productId())
+                        .map(Product::getName).orElse(null));
+            }
+            StockGuard.requireAvailable(named,
+                    stock == null ? BigDecimal.ZERO : zero(stock.getQuantity()));
+        }
+    }
+
+    /**
+     * Create path: locks the aggregated stock rows and, for a sale that
+     * will actually deduct, rejects an aggregated outgoing quantity
+     * above the available quantity before the invoice is saved. Missing
+     * stock rows are only created after every line has passed.
+     */
+    private void lockAndValidateStock(List<StockRequest> stockRequests,
+                                      InvoiceDirection direction,
+                                      boolean applyStock) {
+        Map<StockKey, Warehouse> lockedWarehouses = new java.util.LinkedHashMap<>();
+        Map<StockKey, WarehouseStock> lockedStocks = new java.util.LinkedHashMap<>();
         for (StockRequest request : stockRequests) {
             StockKey key = request.key();
-            Warehouse lockedWarehouse = direction == InvoiceDirection.PURCHASE
-                    ? warehouseRepository.findByIdForUpdate(key.warehouseId())
-                        .orElseThrow(() -> new ResourceNotFoundException(
-                                "Warehouse not found: " + key.warehouseId()))
-                    : null;
-
+            Warehouse lockedWarehouse = warehouseRepository.findByIdForUpdate(key.warehouseId())
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                            "Warehouse not found: " + key.warehouseId()));
             WarehouseStock stock = warehouseStockRepository
-                    .findByWarehouseIdAndProductIdForUpdate(
-                            key.warehouseId(),
-                            key.productId()
-                    )
-                    .orElseGet(() -> {
-                        if (direction != InvoiceDirection.PURCHASE) {
-                            throw new InsufficientStockException(key.productId(), key.warehouseId(), request.quantity(), BigDecimal.ZERO);
-                        }
-                        WarehouseStock newStock = new WarehouseStock();
-                        newStock.setWarehouse(lockedWarehouse);
-                        newStock.setProduct(productRepository.getReferenceById(key.productId()));
-                        newStock.setQuantity(BigDecimal.ZERO);
-                        return warehouseStockRepository.save(newStock);
-                    });
-
-            if (direction == InvoiceDirection.SALE && stock.getQuantity().compareTo(request.quantity()) < 0) {
-                throw new InsufficientStockException(
-                        key.productId(),
-                        key.warehouseId(),
-                        request.quantity(),
-                        stock.getQuantity()
-                );
+                    .findByWarehouseIdAndProductIdForUpdate(key.warehouseId(), key.productId())
+                    .orElse(null);
+            if (applyStock) {
+                // Signed delta: a sale with a negative/zero quantity adds
+                // stock or changes nothing and is never rejected; a
+                // purchase with a negative quantity deducts and is judged.
+                StockGuard.requireAvailable(
+                        new StockGuard.Leg(key.warehouseId(), lockedWarehouse.getName(),
+                                key.productId(),
+                                productRepository.findById(key.productId())
+                                        .map(Product::getName).orElse(null),
+                                stockDelta(direction, request.quantity())),
+                        stock == null ? BigDecimal.ZERO : zero(stock.getQuantity()));
             }
-
+            lockedWarehouses.put(key, lockedWarehouse);
+            lockedStocks.put(key, stock);
+        }
+        for (StockRequest request : stockRequests) {
+            StockKey key = request.key();
+            WarehouseStock stock = lockedStocks.get(key);
+            if (stock == null) {
+                stock = new WarehouseStock();
+                stock.setWarehouse(lockedWarehouses.get(key));
+                stock.setProduct(productRepository.getReferenceById(key.productId()));
+                stock.setQuantity(BigDecimal.ZERO);
+                stock = warehouseStockRepository.save(stock);
+            }
             request.setStock(stock);
+        }
+    }
+
+    /**
+     * Edit path: validates the combined net difference (reversal of the
+     * old invoice plus the new lines) per warehouse/product and locks
+     * the new lines' stock rows for the apply step that follows.
+     */
+    private void validateInvoiceUpdateStock(Invoice invoice,
+                                            List<InvoiceItem> existingItems,
+                                            List<StockRequest> stockRequests) {
+        List<StockGuard.Leg> legs = new ArrayList<>(
+                reverseLegs(invoiceStockNets(existingItems)));
+        for (StockRequest request : stockRequests) {
+            legs.add(new StockGuard.Leg(
+                    request.key().warehouseId(), null,
+                    request.key().productId(), null,
+                    stockDelta(invoice.getDirection(), request.quantity())));
+        }
+        validateNetStockDeductions(legs);
+        for (StockRequest request : stockRequests) {
+            request.setStock(findStockForUpdate(
+                    request.key().warehouseId(), request.key().productId()));
         }
     }
 
@@ -1116,10 +1033,17 @@ public class InvoiceService {
     private WarehouseStock findStockForUpdate(Long warehouseId, Long productId) {
         return warehouseStockRepository
                 .findByWarehouseIdAndProductIdForUpdate(warehouseId, productId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Stock record not found for product " + productId
-                                + " in warehouse " + warehouseId
-                ));
+                .orElseGet(() -> {
+                    WarehouseStock stock = new WarehouseStock();
+                    stock.setWarehouse(warehouseRepository.findById(warehouseId)
+                            .orElseThrow(() -> new ResourceNotFoundException(
+                                    "Warehouse not found: " + warehouseId)));
+                    stock.setProduct(productRepository.findById(productId)
+                            .orElseThrow(() -> new ResourceNotFoundException(
+                                    "Product not found: " + productId)));
+                    stock.setQuantity(BigDecimal.ZERO);
+                    return warehouseStockRepository.save(stock);
+                });
     }
 
     private StockRequest findOrCreateStockRequest(

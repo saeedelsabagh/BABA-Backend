@@ -24,7 +24,7 @@ public class RegistrationCodeService {
   byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
   String raw=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
   var creator=users.findByEmail(adminEmail).orElseThrow();
-  var saved=codes.save(new RegistrationCode(hash(raw),label.trim(),creator));
+  var saved=codes.save(new RegistrationCode(hash(raw),label==null?"":label.trim(),creator));
   return new CreatedCode(raw,CodeView.from(saved));
  }
  @Transactional(readOnly=true) public List<CodeView> list(){return codes.findAllByOrderByCreatedAtDesc().stream().map(CodeView::from).toList();}

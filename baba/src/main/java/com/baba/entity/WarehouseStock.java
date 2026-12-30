@@ -1,6 +1,5 @@
 package com.baba.entity;
 
-import jakarta.validation.constraints.DecimalMin;
 
 import java.math.BigDecimal;
 
@@ -27,12 +26,10 @@ public class WarehouseStock {
     @JoinColumn(name = "product_id", nullable = false)
     private Product product;
 
-    @DecimalMin("0")
-    @Column(nullable = false, precision = 12, scale = 3)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal quantity = BigDecimal.ZERO;
 
-    @DecimalMin("0")
-    @Column(name = "low_stock_threshold", nullable = false, columnDefinition = "decimal(12,3) default 0")
+    @Column(name = "low_stock_threshold", nullable = false, columnDefinition = "decimal(30,10) default 0")
     private BigDecimal lowStockThreshold = BigDecimal.ZERO;
 
     @Version

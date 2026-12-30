@@ -1,23 +1,16 @@
 package com.baba.dto;
 
-import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 
 public class WarehouseStockDTO {
     private Long id;
 
-    @NotNull(message = "Warehouse ID is required")
     private Long warehouseId;
 
-    @NotNull(message = "Product ID is required")
     private Long productId;
 
-    @NotNull(message = "Quantity is required")
-    @DecimalMin(value = "0", message = "Quantity cannot be negative")
     private BigDecimal quantity;
 
-    @DecimalMin(value = "0", message = "Low stock threshold cannot be negative")
     private BigDecimal lowStockThreshold;
 
     // يرجع مع بيانات المخزون ويُرسل عند التحديث للتحقق من عدم تغيّره بالتزامن.
@@ -27,7 +20,6 @@ public class WarehouseStockDTO {
     private String productName;
     private String productCode;
 
-    @DecimalMin(value = "0.00", message = "Unit price cannot be negative")
     private BigDecimal unitPrice;
     private Long valuationSupplierId;
     private String valuationSupplierName;

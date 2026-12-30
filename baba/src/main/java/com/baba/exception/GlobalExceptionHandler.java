@@ -54,7 +54,7 @@ public class GlobalExceptionHandler {
             DuplicateResourceException exception,
             HttpServletRequest request
     ) {
-        return build(HttpStatus.CONFLICT, "توجد بيانات مطابقة بالفعل. حدّث الصفحة وراجع البيانات.", request, Map.of());
+        return build(HttpStatus.CONFLICT, arabicMessage(exception.getMessage()), request, Map.of());
     }
 
     @ExceptionHandler(BusinessRuleException.class)

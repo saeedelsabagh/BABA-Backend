@@ -3,11 +3,6 @@ package com.baba.dto;
 import com.baba.enums.InvoiceStatus;
 import com.baba.enums.InvoiceType;
 import com.baba.enums.InvoiceDirection;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.NotEmpty;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -27,18 +22,13 @@ public class InvoiceDTO {
 
     private BigDecimal subtotal;
 
-    @NotNull(message = "Discount is required")
-    @DecimalMin(value = "0.00", message = "Discount cannot be negative")
     private BigDecimal discount = BigDecimal.ZERO;
 
     private BigDecimal total;
     private BigDecimal paid = BigDecimal.ZERO;
 
-    @Size(max = 1000, message = "Notes must not exceed 1000 characters")
     private String notes;
 
-    @NotEmpty(message = "Invoice must contain at least one item")
-    @Valid
     private List<InvoiceItemDTO> items = new ArrayList<>();
 
     private String customerName;

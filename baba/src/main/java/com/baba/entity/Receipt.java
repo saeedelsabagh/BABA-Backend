@@ -14,7 +14,7 @@ public class Receipt {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true)
+    @Column(columnDefinition = "TEXT")
     private String receiptNumber;
 
     @ManyToOne(optional = false)
@@ -25,17 +25,17 @@ public class Receipt {
     @JoinColumn(name = "invoice_id")
     private Invoice invoice;
 
-    @Column(nullable = false, precision = 12, scale = 2)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal amount;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(columnDefinition = "TEXT")
     private PaymentMethod paymentMethod;
 
-    @Column(nullable = false)
+    @Column
     private LocalDateTime createdAt = LocalDateTime.now();
 
-    @Column(length = 1000)
+    @Column(columnDefinition = "TEXT")
     private String notes;
 
     public Receipt() {}

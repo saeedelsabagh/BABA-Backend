@@ -1,12 +1,9 @@
 package com.baba.dto;
 
-import jakarta.validation.constraints.DecimalMin;
 
 import java.math.BigDecimal;
 
 import com.baba.enums.ExternalManufacturingStatus;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,13 +19,11 @@ public class ExternalManufacturingOrderDTO {
     private LocalDate orderDate;
     private LocalDate expectedDeliveryDate;
     private ExternalManufacturingStatus status;
-    @DecimalMin("0")
     private BigDecimal wastageQuantity = BigDecimal.ZERO;
-    @Size(max = 1000, message = "Notes must not exceed 1000 characters")
     private String notes;
-    private List<@Valid ExternalManufacturingLineDTO> materials = new ArrayList<>();
-    private List<@Valid ExternalManufacturingLineDTO> products = new ArrayList<>();
-    private List<@Valid ExternalManufacturingLineDTO> returns = new ArrayList<>();
+    private List<ExternalManufacturingLineDTO> materials = new ArrayList<>();
+    private List<ExternalManufacturingLineDTO> products = new ArrayList<>();
+    private List<ExternalManufacturingLineDTO> returns = new ArrayList<>();
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

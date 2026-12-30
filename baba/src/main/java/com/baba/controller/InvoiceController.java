@@ -10,7 +10,6 @@ import com.baba.dto.PagedResponse;
 import com.baba.enums.InvoiceDirection;
 import com.baba.enums.InvoiceStatus;
 import com.baba.enums.InvoiceType;
-import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -91,14 +90,14 @@ public class InvoiceController {
 
     @PostMapping("/api/invoices")
     @ResponseStatus(HttpStatus.CREATED)
-    public InvoiceDTO createInvoice(@Valid @RequestBody InvoiceDTO dto) {
+    public InvoiceDTO createInvoice(@RequestBody(required = false) InvoiceDTO dto) {
         return invoiceService.create(dto);
     }
 
     @PostMapping("/api/invoices/retail")
     @ResponseStatus(HttpStatus.CREATED)
     public InvoiceDTO createRetailInvoice(
-            @Valid @RequestBody RetailInvoiceRequestDTO dto
+            @RequestBody(required = false) RetailInvoiceRequestDTO dto
     ) {
         return invoiceService.createRetailInvoice(dto);
     }
@@ -106,7 +105,7 @@ public class InvoiceController {
     @PutMapping("/api/invoices/{invoiceId}")
     public InvoiceDTO updateInvoice(
             @PathVariable Long invoiceId,
-            @Valid @RequestBody InvoiceDTO dto
+            @RequestBody(required = false) InvoiceDTO dto
     ) {
         return invoiceService.updateInvoice(invoiceId, dto);
     }
@@ -131,7 +130,7 @@ public class InvoiceController {
     public InvoiceDTO updateInvoiceItem(
             @PathVariable Long invoiceId,
             @PathVariable Long itemId,
-            @Valid @RequestBody InvoiceItemDTO dto
+            @RequestBody(required = false) InvoiceItemDTO dto
     ) {
         return invoiceService.updateInvoiceItem(invoiceId, itemId, dto);
     }

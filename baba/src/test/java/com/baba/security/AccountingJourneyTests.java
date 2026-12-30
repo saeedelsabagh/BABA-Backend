@@ -24,12 +24,12 @@ class AccountingJourneyTests {
  @Autowired ProductService products;
  @Autowired WarehouseProductCreationService warehouseProducts;
  private static void amount(Object actual,String expected){assertEquals(0,new BigDecimal(expected).compareTo(new BigDecimal(actual.toString())),"wrong amount");}
- @Test void productNamesMustMatchExactlyAndUpdatesExcludeTheCurrentProduct(){
+ @Test void productNamesAreOnlyRestrictedInsideOneWarehouse(){
   String name="Exact Product "+System.nanoTime();
   ProductDTO first=new ProductDTO();first.setName("  "+name.replace(" ", "   ")+"  ");first.setPurchasePrice(BigDecimal.ONE);first.setWholesalePrice(BigDecimal.TEN);
   Long id=products.create(first).getId();
   assertEquals(name,products.getProduct(id).getName());
-  assertThrows(com.baba.exception.DuplicateResourceException.class,()->products.create(first));
+  products.create(first); // same name globally is allowed; no warehouse yet
   first.setName(name.replace(" ", ""));
   products.update(id,first);
   assertEquals(name.replace(" ", ""),products.getProduct(id).getName());
@@ -38,8 +38,8 @@ class AccountingJourneyTests {
   different.setName(" "+name);
   Long spacedId=products.create(different).getId();
   assertEquals(name,products.getProduct(spacedId).getName());
-  assertThrows(com.baba.exception.DuplicateResourceException.class,()->products.create(different));
-  assertThrows(com.baba.exception.DuplicateResourceException.class,()->products.update(otherId,different));
+  products.create(different);
+  products.update(otherId,different); // neither product is in a warehouse yet
   ProductDTO numbered=new ProductDTO();numbered.setPurchasePrice(BigDecimal.ONE);numbered.setWholesalePrice(BigDecimal.TEN);
   numbered.setName("سوفت نمرة 120 "+System.nanoTime());
   Long numberedId=products.create(numbered).getId();
@@ -48,10 +48,12 @@ class AccountingJourneyTests {
   numbered.setName(numbered.getName().replace("140","14 0"));
   products.create(numbered);
   numbered.setName(products.getProduct(numberedId).getName());
-  assertThrows(com.baba.exception.DuplicateResourceException.class,()->products.create(numbered));
+  products.create(numbered);
   Warehouse warehouse=new Warehouse();warehouse.setName("Exact name warehouse");em.persist(warehouse);em.flush();
   var request=new WarehouseProductCreationService.CreateRequest(name,null,null,null,BigDecimal.ONE,BigDecimal.TEN,BigDecimal.TEN,BigDecimal.ZERO,BigDecimal.ZERO);
-  assertThrows(com.baba.exception.DuplicateResourceException.class,()->warehouseProducts.create(warehouse.getId(),request));
+  warehouseProducts.create(warehouse.getId(),request); // exists globally, not in this warehouse
+  var duplicateError=assertThrows(com.baba.exception.DuplicateResourceException.class,()->warehouseProducts.create(warehouse.getId(),request));
+  assertEquals("الصنف موجود بالفعل في هذا المخزن",duplicateError.getMessage());
   String warehouseName="Warehouse Product "+System.nanoTime();
   var created=warehouseProducts.create(warehouse.getId(),new WarehouseProductCreationService.CreateRequest(
       "  "+warehouseName.replace(" ", "   ")+"  ",null,null,null,BigDecimal.ONE,BigDecimal.TEN,BigDecimal.TEN,BigDecimal.ZERO,BigDecimal.ZERO));
@@ -93,7 +95,7 @@ class AccountingJourneyTests {
   StockReturnWasteDTO operation=returns.create(returned);
   amount(operation.getTotalValue(),"40");assertNull(operation.getInvoiceItemId());
   Map<String,Object> customerSummary=invoices.getCustomerInvoiceSummary(customer.getId());amount(customerSummary.get("invoiceTotal"),"110");amount(customerSummary.get("paidTotal"),"30");amount(customerSummary.get("returnTotal"),"40");assertEquals(1L,((Number)customerSummary.get("returnCount")).longValue());
-  amount(customers.getCustomer(customer.getId()).getBalance(),"0");
+  amount(customers.getCustomer(customer.getId()).getBalance(),"-70");
   amount(dashboard.getSummary().get("outstanding"),"40");
   assertEquals(0,BigDecimal.ZERO.compareTo(em.find(InvoiceItem.class,created.getItems().get(0).getId()).getReturnedQuantity()));
   assertEquals(0,BigDecimal.valueOf(8).compareTo(em.find(WarehouseStock.class,stock.getId()).getQuantity()));
@@ -163,6 +165,9 @@ class AccountingJourneyTests {
   request.setQuantity(BigDecimal.valueOf(4));returns.update(waste.getId(),request);em.flush();assertEquals(0,BigDecimal.valueOf(1).compareTo(stock.getQuantity()));amount(customer.getBalance(),"120");
   returns.delete(waste.getId());assertEquals(0,BigDecimal.valueOf(5).compareTo(stock.getQuantity()));amount(customer.getBalance(),"200");
   request.setCustomerId(null);request.setQuantity(BigDecimal.valueOf(2));StockReturnWasteDTO anonymous=returns.create(request);assertEquals(0,BigDecimal.valueOf(3).compareTo(stock.getQuantity()));returns.delete(anonymous.getId());assertEquals(0,BigDecimal.valueOf(5).compareTo(stock.getQuantity()));
-  request.setQuantity(BigDecimal.valueOf(6));assertThrows(com.baba.exception.InsufficientStockException.class,()->returns.create(request));
+  request.setQuantity(BigDecimal.valueOf(6));
+  var overWasteError=assertThrows(com.baba.exception.InsufficientStockException.class,()->returns.create(request));
+  assertTrue(overWasteError.getMessage().startsWith("الكمية المطلوبة أكبر من المتاحة في المخزن"));
+  assertEquals(0,BigDecimal.valueOf(5).compareTo(stock.getQuantity()));
  }
 }

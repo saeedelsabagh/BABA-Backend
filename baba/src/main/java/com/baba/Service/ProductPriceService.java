@@ -77,22 +77,18 @@ public class ProductPriceService {
     }
 
     public ProductPrice convertToEntity(ProductPriceDTO dto) {
-        if (dto == null || dto.getProductId() == null || dto.getCategory() == null
-                || dto.getPrice() == null || dto.getPrice().signum() < 0) {
-            throw new BusinessRuleException(
-                    "Product, price category, and a non-negative price are required"
-            );
+        if (dto == null || dto.getProductId() == null) {
+            throw new BusinessRuleException("Product is required");
         }
-
         Product product = productRepository.findById(dto.getProductId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Product not found: " + dto.getProductId()
                 ));
-
         ProductPrice price = new ProductPrice();
         price.setProduct(product);
-        price.setCategory(dto.getCategory());
-        price.setPrice(dto.getPrice());
+        price.setCategory(dto.getCategory() == null
+                ? PriceCategory.MEDIUM_WHOLESALE : dto.getCategory());
+        price.setPrice(dto.getPrice() == null ? java.math.BigDecimal.ZERO : dto.getPrice());
         return price;
     }
 

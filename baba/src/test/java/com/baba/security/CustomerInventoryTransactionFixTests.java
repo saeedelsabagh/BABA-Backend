@@ -70,7 +70,7 @@ class CustomerInventoryTransactionFixTests {
         assertTrue(customerRepository.findById(customerId).orElseThrow().isVisible());
     }
 
-    @Test void warehouseStockCreatesMovementsAndRejectsInvalidOrDuplicateRecords() {
+    @Test void warehouseStockCreatesMovementsAndRejectsOnlyDuplicateProductInSameWarehouse() {
         Warehouse warehouse = new Warehouse(); warehouse.setName("Stock test warehouse"); em.persist(warehouse);
         Product product = new Product(); product.setName("Stock test product"); em.persist(product);
         WarehouseStockDTO request = new WarehouseStockDTO();
@@ -86,17 +86,20 @@ class CustomerInventoryTransactionFixTests {
         assertEquals(0,BigDecimal.valueOf(8).compareTo( stockRepository.findById(saved.getId()).orElseThrow().getQuantity()));
         assertEquals(2, movements.findByWarehouseId(warehouse.getId()).size());
         assertThrows(RuntimeException.class, () -> stocks.addProductToWarehouse(request));
-        request.setQuantity(BigDecimal.valueOf(-1));
-        assertThrows(BusinessRuleException.class, () -> stocks.addProductToWarehouse(request));
+        Product negativeProduct = new Product(); negativeProduct.setName("Negative stock product"); em.persist(negativeProduct); em.flush();
+        WarehouseStockDTO negative = new WarehouseStockDTO();
+        negative.setWarehouseId(warehouse.getId()); negative.setProductId(negativeProduct.getId());
+        negative.setQuantity(new BigDecimal("-1.2345")); negative.setLowStockThreshold(new BigDecimal("-2.5"));
+        assertEquals(0, new BigDecimal("-1.2345").compareTo(stocks.addProductToWarehouse(negative).getQuantity()));
     }
 
-    @Test void cashNeedsNoWalletAndOtherRequiresDetails() {
+    @Test void cashAndOtherWalletDetailsAreOptional() {
         TransactionDTO cash = transaction(PaymentMethod.CASH, "stale wallet");
         long id = transactions.createElectronicTransaction(cash, null).getId();
-        assertNull(transactionRepository.findById(id).orElseThrow().getPaymentMethodDetails());
+        assertEquals("stale wallet", transactionRepository.findById(id).orElseThrow().getPaymentMethodDetails());
         assertTrue(transactions.getAllElectronicTransactions().stream().anyMatch(row -> row.getId().equals(id)));
         TransactionDTO other = transaction(PaymentMethod.OTHER, null);
-        assertThrows(BusinessRuleException.class, () -> transactions.createElectronicTransaction(other, null));
+        assertNull(transactions.createElectronicTransaction(other, null).getPaymentMethodDetails());
         other.setPaymentMethodDetails("Named wallet");
         assertEquals("Named wallet", transactions.createElectronicTransaction(other, null).getPaymentMethodDetails());
         assertEquals(PaymentMethod.BANK_TRANSFER,

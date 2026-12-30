@@ -69,22 +69,23 @@ class ReturnableInvoiceItemsBatchTests {
         List<ReturnableInvoiceItemDTO> defaults = service.getReturnableInvoiceItems(day, null, null);
         assertTrue(statistics.getPrepareStatementCount() <= 3,
                 "invoice, items and warehouse lookup must be batched: " + statistics.getPrepareStatementCount());
-        assertEquals(List.of(available.getId(), noMovement.getId()),
+        assertEquals(List.of(available.getId(), exhausted.getId(), noMovement.getId()),
                 defaults.stream().map(ReturnableInvoiceItemDTO::getInvoiceItemId).toList());
         assertEquals(0,BigDecimal.valueOf(3).compareTo( defaults.get(0).getAvailableQuantity()));
         assertEquals(second.getId(), defaults.get(0).getWarehouseId());
-        assertNull(defaults.get(1).getWarehouseId());
+        assertNull(defaults.get(2).getWarehouseId());
 
         em.clear(); statistics.clear();
         List<ReturnableInvoiceItemDTO> customerRows = service.getReturnableInvoiceItems(day, customer.getId(), null);
         assertTrue(statistics.getPrepareStatementCount() <= 4);
-        assertEquals(List.of(available.getId(), noMovement.getId(), bigItem.getId()),
+        assertEquals(List.of(available.getId(), exhausted.getId(), noMovement.getId(), bigItem.getId()),
                 customerRows.stream().map(ReturnableInvoiceItemDTO::getInvoiceItemId).toList());
         assertEquals(List.of(bigItem.getId()), service.getReturnableInvoiceItems(day,
                 customer.getId(), InvoiceType.BIG_WHOLESALE).stream()
                 .map(ReturnableInvoiceItemDTO::getInvoiceItemId).toList());
-        assertThrows(RuntimeException.class, () -> service.getReturnableInvoiceItems(day,
-                null, InvoiceType.BIG_WHOLESALE));
+        assertEquals(List.of(bigItem.getId()), service.getReturnableInvoiceItems(day,
+                null, InvoiceType.BIG_WHOLESALE).stream()
+                .map(ReturnableInvoiceItemDTO::getInvoiceItemId).toList());
     }
 
     private Warehouse warehouse(String name) {

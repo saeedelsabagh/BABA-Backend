@@ -4,7 +4,6 @@ import com.baba.Service.TransactionService;
 import com.baba.dto.TransactionDTO;
 import com.baba.dto.PagedResponse;
 import com.baba.enums.PaymentMethod;
-import jakarta.validation.Valid;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
@@ -61,7 +60,7 @@ public class TransactionController {
     )
     @ResponseStatus(HttpStatus.CREATED)
     public TransactionDTO createElectronicTransaction(
-            @Valid @RequestPart("transaction") TransactionDTO dto,
+            @RequestPart(value = "transaction", required = false) TransactionDTO dto,
             @RequestPart(value = "receipt", required = false) MultipartFile receipt
     ) {
         return transactionService.createElectronicTransaction(dto, receipt);
@@ -73,7 +72,7 @@ public class TransactionController {
     )
     public TransactionDTO updateElectronicTransaction(
             @PathVariable Long transactionId,
-            @Valid @RequestPart("transaction") TransactionDTO dto,
+            @RequestPart(value = "transaction", required = false) TransactionDTO dto,
             @RequestPart(value = "receipt", required = false) MultipartFile receipt
     ) {
         return transactionService.updateElectronicTransaction(
@@ -113,7 +112,7 @@ public class TransactionController {
     @ResponseStatus(HttpStatus.CREATED)
     public TransactionDTO createCustomerTransaction(
             @PathVariable Long customerId,
-            @Valid @RequestPart("transaction") TransactionDTO dto,
+            @RequestPart(value = "transaction", required = false) TransactionDTO dto,
             @RequestPart(value = "receipt", required = false) MultipartFile receipt
     ) {
         return transactionService.createCustomerTransaction(
@@ -128,7 +127,7 @@ public class TransactionController {
     public TransactionDTO updateCustomerTransaction(
             @PathVariable Long customerId,
             @PathVariable Long transactionId,
-            @Valid @RequestPart("transaction") TransactionDTO dto,
+            @RequestPart(value = "transaction", required = false) TransactionDTO dto,
             @RequestPart(value = "receipt", required = false) MultipartFile receipt
     ) {
         return transactionService.updateCustomerTransaction(

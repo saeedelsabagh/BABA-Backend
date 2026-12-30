@@ -1,10 +1,6 @@
 package com.baba.dto;
 
 import com.baba.enums.CustomerCategory;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
-import jakarta.validation.constraints.DecimalMin;
 import java.math.BigDecimal;
 
 public class CustomerDTO {
@@ -13,41 +9,26 @@ public class CustomerDTO {
     public void setAdminOnly(Boolean value){this.adminOnly=value;}
     private Long id;
 
-    @NotBlank(message = "Customer name is required")
-    @Size(max = 150, message = "Customer name must not exceed 150 characters")
     private String name;
 
-    @Size(max = 30, message = "Phone must not exceed 30 characters")
     private String phone;
 
-    @Size(max = 500, message = "Address must not exceed 500 characters")
     private String address;
 
-    @Size(max = 100)
     private String bankName;
-    @Size(max = 100)
     private String bankAccountNumber;
-    @Size(max = 30)
     private String vodafoneCashNumber;
-    @Size(max = 30)
     private String orangeCashNumber;
-    @Size(max = 30)
     private String etisalatCashNumber;
-    @Size(max = 30)
     private String wePayNumber;
-    @Size(max = 100)
     private String instaPayAddress;
-    @Size(max = 100)
     private String otherWalletName;
-    @Size(max = 30)
     private String otherWalletNumber;
 
-    @NotNull(message = "Customer category is required")
     private CustomerCategory category;
 
     private Boolean hasFixedPrices;
 
-    @DecimalMin(value = "0.00", message = "Balance cannot be negative")
     private BigDecimal balance;
 
     private Boolean visible;

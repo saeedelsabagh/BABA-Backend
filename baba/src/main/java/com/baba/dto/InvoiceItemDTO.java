@@ -1,40 +1,28 @@
 package com.baba.dto;
 
-import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 
 public class InvoiceItemDTO {
     private Long id;
 
-    @NotNull(message = "Product ID is required")
     private Long productId;
 
-    @NotNull(message = "Warehouse ID is required")
     private Long warehouseId;
 
     private Long invoiceId;
     private String productName;
 
-    @NotNull(message = "Quantity is required")
-    @DecimalMin(value = "0", inclusive = false, message = "Quantity must be greater than 0")
     private BigDecimal quantity;
 
     // يرجع السعر المحسوب من الـ Backend؛ ما تعتمدش على قيمته لو جت في طلب إنشاء.
-    @DecimalMin(value = "0.00", message = "Unit price cannot be negative")
     private BigDecimal unitPrice;
 
-    @NotNull(message = "Discount is required")
-    @DecimalMin(value = "0.00", message = "Discount cannot be negative")
     private BigDecimal discount = BigDecimal.ZERO;
 
     private BigDecimal lineTotal;
 
-    @Size(max = 1000, message = "Item notes must not exceed 1000 characters")
     private String notes;
-    @DecimalMin("0")
     private BigDecimal returnedQuantity = BigDecimal.ZERO;
 
     public Long getId() {

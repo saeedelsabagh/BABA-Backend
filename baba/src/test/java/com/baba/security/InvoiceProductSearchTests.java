@@ -30,11 +30,11 @@ class InvoiceProductSearchTests {
    CustomerPrice cp=new CustomerPrice();cp.setProduct(p);cp.setCustomer(c);cp.setPrice(new BigDecimal("9"));em.persist(cp);
   }
   em.flush();
-  assertTrue(search.search("",InvoiceType.SMALL_WHOLESALE,InvoiceDirection.SALE,null,0,25).content().isEmpty());
+  assertEquals(25,search.search("",InvoiceType.SMALL_WHOLESALE,InvoiceDirection.SALE,null,0,25).content().size());
   var first=search.search("PagingFixture",InvoiceType.SMALL_WHOLESALE,InvoiceDirection.SALE,null,0,25);
   assertEquals(25,first.content().size());assertTrue(first.hasNext());assertEquals(0,new BigDecimal("15").compareTo(first.content().get(0).unitPrice()));
   var last=search.search("PagingFixture",InvoiceType.SMALL_WHOLESALE,InvoiceDirection.SALE,null,1,25);
-  assertEquals(9,last.content().size());assertFalse(last.hasNext());
+  assertEquals(10,last.content().size());assertFalse(last.hasNext());
   var fixed=search.search("PagingFixture",InvoiceType.BIG_WHOLESALE,InvoiceDirection.SALE,c.getId(),0,25);
   assertEquals(25,fixed.content().size());assertEquals(0,new BigDecimal("9").compareTo(fixed.content().get(0).unitPrice()));
   var purchase=search.search("PagingFixture",InvoiceType.SMALL_WHOLESALE,InvoiceDirection.PURCHASE,c.getId(),0,50);

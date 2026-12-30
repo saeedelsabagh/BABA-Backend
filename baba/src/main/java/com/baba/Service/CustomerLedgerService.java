@@ -3,7 +3,6 @@ package com.baba.Service;
 import com.baba.enums.InvoiceStatus;
 import com.baba.enums.StockOperationType;
 import com.baba.enums.TransactionType;
-import com.baba.exception.BusinessRuleException;
 import com.baba.repository.CustomerLedgerQueryRepository;
 import com.baba.repository.InvoiceRepository;
 import com.baba.repository.StockReturnWasteRepository;
@@ -47,9 +46,8 @@ public class CustomerLedgerService {
 
     @Transactional(readOnly = true)
     public LedgerPage forCustomerPage(Long customerId, int page, int size, String keyword) {
-        if (page < 0 || size < 1 || size > 100) {
-            throw new BusinessRuleException("رقم الصفحة أو حجمها غير صالح.");
-        }
+        page = Math.max(0, page);
+        size = Math.max(1, Math.min(size, 100));
         customers.getCustomer(customerId); // Keep the existing access and privacy check.
         String term = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
         List<String> incoming = TransactionType.incomingTypes().stream().map(Enum::name).toList();
@@ -73,17 +71,17 @@ public class CustomerLedgerService {
                 .filter(i -> i.getStatus() == InvoiceStatus.CONFIRMED)
                 .forEach(i -> events.add(new Entry(i.getDirection() == com.baba.enums.InvoiceDirection.PURCHASE
                         ? "PURCHASE" : "INVOICE", i.getId(), i.getInvoiceNumber(), i.getCreatedAt(),
-                        i.getDirection() == com.baba.enums.InvoiceDirection.PURCHASE ? BigDecimal.ZERO : i.getTotal(),
-                        i.getDirection() == com.baba.enums.InvoiceDirection.PURCHASE ? i.getTotal() : BigDecimal.ZERO,
+                        i.getDirection() == com.baba.enums.InvoiceDirection.PURCHASE ? BigDecimal.ZERO : zero(i.getTotal()),
+                        i.getDirection() == com.baba.enums.InvoiceDirection.PURCHASE ? zero(i.getTotal()) : BigDecimal.ZERO,
                         null, null, null, i.getNotes())));
         transactions.findForCustomerLedger(customerId).forEach(t -> events.add(new Entry(
                 "TRANSACTION", t.getId(), t.getReference(), t.getCreatedAt(),
-                t.getType().isOutgoing() ? t.getAmount() : BigDecimal.ZERO,
-                t.getType().isIncoming() ? t.getAmount() : BigDecimal.ZERO,
-                null, t.getPaymentMethod().name(), t.getType().name(), t.getNotes())));
+                t.getType() != null && t.getType().isOutgoing() ? zero(t.getAmount()) : BigDecimal.ZERO,
+                t.getType() != null && t.getType().isIncoming() ? zero(t.getAmount()) : BigDecimal.ZERO,
+                null, t.getPaymentMethod() == null ? null : t.getPaymentMethod().name(), t.getType() == null ? null : t.getType().name(), t.getNotes())));
         returns.findByCustomerId(customerId).forEach(r -> {
-            BigDecimal credit = r.getType() == StockOperationType.RETURN ? r.getTotalValue()
-                    : r.getSoldUnitPrice().multiply(r.getQuantity());
+            BigDecimal credit = r.getType() == StockOperationType.RETURN ? zero(r.getTotalValue())
+                    : zero(r.getSoldUnitPrice()).multiply(zero(r.getQuantity()));
             events.add(new Entry("RETURN", r.getId(), r.getOperationNumber(),
                     r.getOperationDate().atTime(LocalTime.MAX), BigDecimal.ZERO, credit,
                     null, null, null, r.getNotes()));
@@ -104,4 +102,5 @@ public class CustomerLedgerService {
         }
         return ledger;
     }
+    private static BigDecimal zero(BigDecimal v) { return v == null ? BigDecimal.ZERO : v; }
 }

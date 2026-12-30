@@ -3,7 +3,6 @@ package com.baba.controller;
 import com.baba.Service.ReceiptService;
 import com.baba.dto.ReceiptDTO;
 import com.baba.dto.PagedResponse;
-import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -53,14 +52,14 @@ public class ReceiptController {
 
     @PostMapping("/api/receipts")
     @ResponseStatus(HttpStatus.CREATED)
-    public ReceiptDTO createReceipt(@Valid @RequestBody ReceiptDTO dto) {
+    public ReceiptDTO createReceipt(@RequestBody(required = false) ReceiptDTO dto) {
         return receiptService.create(dto);
     }
 
     @PutMapping("/api/receipts/{receiptId}")
     public ReceiptDTO updateReceipt(
             @PathVariable Long receiptId,
-            @Valid @RequestBody ReceiptDTO dto
+            @RequestBody(required = false) ReceiptDTO dto
     ) {
         return receiptService.update(receiptId, dto);
     }

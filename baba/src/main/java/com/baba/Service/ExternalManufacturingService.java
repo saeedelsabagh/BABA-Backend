@@ -6,7 +6,6 @@ import com.baba.entity.*;
 import com.baba.enums.ExternalManufacturingStatus;
 import com.baba.enums.MovementType;
 import com.baba.exception.BusinessRuleException;
-import com.baba.exception.InsufficientStockException;
 import com.baba.exception.ResourceNotFoundException;
 import com.baba.repository.*;
 import org.springframework.stereotype.Service;
@@ -50,6 +49,7 @@ public class ExternalManufacturingService {
     }
 
     public ExternalManufacturingOrderDTO create(ExternalManufacturingOrderDTO dto) {
+        if (dto == null) dto = new ExternalManufacturingOrderDTO();
         validate(dto);
         ExternalManufacturingOrder order = new ExternalManufacturingOrder();
         order.setOrderNumber("PENDING-" + UUID.randomUUID().toString().substring(0, 20));
@@ -57,37 +57,63 @@ public class ExternalManufacturingService {
         replaceLines(order, dto);
         orderRepository.saveAndFlush(order);
         order.setOrderNumber(String.format("MO-%d-%03d", order.getOrderDate().getYear(), order.getId()));
-        applyStock(order, true);
+        // Materials dispatched, materials returned and products received
+        // are summed per warehouse/product first: only the net outgoing
+        // quantity must fit the available quantity.
+        List<StockLeg> legs = appliedStockLegs(order);
+        validateNetStockDeductions(legs);
+        applyStockLegs(legs);
         return toDTO(orderRepository.save(order));
     }
 
     public ExternalManufacturingOrderDTO update(Long id, ExternalManufacturingOrderDTO dto) {
+        if (dto == null) dto = new ExternalManufacturingOrderDTO();
         validate(dto);
         ExternalManufacturingOrder order = findOrderForUpdate(id);
         if (order.getStatus() == ExternalManufacturingStatus.CANCELLED)
             throw new BusinessRuleException("أعد تفعيل أمر التصنيع قبل تعديله.");
-        reverseStock(order, "تعديل أمر التصنيع " + order.getOrderNumber());
+        // Capture the old stock effect, build the new one, and judge only
+        // the combined net difference per warehouse/product before any
+        // stock changes: re-saving the same dispatched quantity is never
+        // blocked, increasing it beyond availability is.
+        List<StockLeg> reverseLegs = reverseStockLegs(order,
+                "تعديل أمر التصنيع " + order.getOrderNumber());
         applyHeader(order, dto);
         replaceLines(order, dto);
-        applyStock(order, true);
+        List<StockLeg> newLegs = appliedStockLegs(order);
+        List<StockLeg> combined = new ArrayList<>(reverseLegs);
+        combined.addAll(newLegs);
+        validateNetStockDeductions(combined);
+        applyStockLegs(reverseLegs);
+        applyStockLegs(newLegs);
         return toDTO(orderRepository.save(order));
     }
 
     public void updateStatus(Long id, ExternalManufacturingStatus status) {
-        if (status == null) throw new BusinessRuleException("حالة أمر التصنيع مطلوبة");
         ExternalManufacturingOrder order = findOrderForUpdate(id);
+        if (status == null) return;
         boolean wasCancelled = order.getStatus() == ExternalManufacturingStatus.CANCELLED;
         boolean nowCancelled = status == ExternalManufacturingStatus.CANCELLED;
         if (wasCancelled != nowCancelled) {
+            // Cancelling returns outstanding materials but deducts the
+            // received products; reactivating does the opposite. Both
+            // directions are judged by their net effect per
+            // warehouse/product before anything is applied, so a leg
+            // offset by the other is not blocked on its own.
+            List<StockLeg> legs = new ArrayList<>();
             if (nowCancelled) {
-                reverseReceivedProducts(order, "إلغاء أمر التصنيع " + order.getOrderNumber());
-                restoreOutstandingMaterials(order, "إلغاء أمر التصنيع " + order.getOrderNumber());
+                String memo = "إلغاء أمر التصنيع " + order.getOrderNumber();
+                legs.addAll(reverseReceivedProductLegs(order, memo));
+                legs.addAll(outstandingMaterialLegs(order, memo, true));
             } else {
-                dispatchOutstandingMaterials(order, "إعادة تفعيل أمر التصنيع " + order.getOrderNumber());
+                String memo = "إعادة تفعيل أمر التصنيع " + order.getOrderNumber();
+                legs.addAll(outstandingMaterialLegs(order, memo, false));
                 if (movementRepository.existsByNotesStartingWith(
                         "إلغاء أمر التصنيع " + order.getOrderNumber() + " - عكس استلام منتج"))
-                    restoreReceivedProducts(order, "إعادة تفعيل أمر التصنيع " + order.getOrderNumber());
+                    legs.addAll(restoreReceivedProductLegs(order, memo));
             }
+            validateNetStockDeductions(legs);
+            applyStockLegs(legs);
         }
         order.setStatus(status);
     }
@@ -96,7 +122,10 @@ public class ExternalManufacturingService {
         ExternalManufacturingOrder order = findOrderForUpdate(id);
         if (order.getStatus() == ExternalManufacturingStatus.CANCELLED)
             throw new BusinessRuleException("أعد تفعيل أمر التصنيع قبل حذفه.");
-        reverseStock(order, "حذف أمر التصنيع " + order.getOrderNumber());
+        List<StockLeg> reverseLegs = reverseStockLegs(order,
+                "حذف أمر التصنيع " + order.getOrderNumber());
+        validateNetStockDeductions(reverseLegs);
+        applyStockLegs(reverseLegs);
         orderRepository.delete(order);
     }
 
@@ -112,68 +141,49 @@ public class ExternalManufacturingService {
     }
 
     private void validate(ExternalManufacturingOrderDTO dto) {
-        if (dto == null || dto.getManufacturer() == null || dto.getManufacturer().isBlank()) {
-            throw new BusinessRuleException("اسم المصنع حقل مطلوب");
+        for (ExternalManufacturingLineDTO line : safe(dto.getMaterials())) {
+            if (line == null || line.getProductId() == null
+                    || (line.getWarehouseId() == null && dto.getSourceWarehouseId() == null
+                            && dto.getReceivingWarehouseId() == null))
+                throw new BusinessRuleException("اختر صنفًا ومخزنًا لكل صف");
         }
-        if (dto.getWastageQuantity() != null && dto.getWastageQuantity().compareTo(BigDecimal.ZERO) < 0)
-            throw new BusinessRuleException("كمية الهالك لا يمكن أن تكون سالبة");
-        if (dto.getMaterials() == null || dto.getMaterials().isEmpty())
-            throw new BusinessRuleException("أضف خامة واحدة على الأقل لأمر التصنيع");
-        validateLines(dto.getMaterials(), true);
-        validateLines(dto.getProducts(), false);
-        Map<String, BigDecimal> sent = new HashMap<>();
-        for (ExternalManufacturingLineDTO line : dto.getMaterials()) {
-            Long warehouseId = line.getWarehouseId() == null ? dto.getSourceWarehouseId() : line.getWarehouseId();
-            if (warehouseId == null) throw new BusinessRuleException("اختر مخزن خروج لكل خامة");
-            sent.merge(stockKey(warehouseId, line.getProductId()), line.getQuantity(), BigDecimal::add);
+        for (ExternalManufacturingLineDTO line : safe(dto.getProducts())) {
+            if (line == null || line.getProductId() == null
+                    || (line.getWarehouseId() == null && dto.getReceivingWarehouseId() == null
+                            && dto.getSourceWarehouseId() == null))
+                throw new BusinessRuleException("اختر صنفًا ومخزنًا لكل صف");
         }
-        Map<String, BigDecimal> returned = new HashMap<>();
         for (ExternalManufacturingLineDTO line : safe(dto.getReturns())) {
-            if (line.getProductId() == null)
-                throw new BusinessRuleException("المواد المرتجعة يجب أن تكون من خامات الأمر");
-            positive(line.getQuantity(), "كمية المرتجع");
-            Long warehouseId = line.getWarehouseId() == null ? dto.getSourceWarehouseId() : line.getWarehouseId();
-            if (warehouseId == null) throw new BusinessRuleException("اختر مخزن دخول لكل خامة مرتجعة");
-            returned.merge(stockKey(warehouseId, line.getProductId()), line.getQuantity(), BigDecimal::add);
+            if (line == null || line.getProductId() == null
+                    || (line.getWarehouseId() == null && dto.getSourceWarehouseId() == null
+                            && dto.getReceivingWarehouseId() == null))
+                throw new BusinessRuleException("اختر صنفًا ومخزنًا لكل صف");
         }
-        returned.forEach((key, quantity) -> {
-            if (quantity.compareTo(sent.getOrDefault(key, BigDecimal.ZERO)) > 0) throw new BusinessRuleException("كمية المرتجع أكبر من الكمية المرسلة من نفس المخزن");
-        });
-    }
-
-    private void validateLines(List<ExternalManufacturingLineDTO> lines, boolean material) {
-        Set<String> seen = new HashSet<>();
-        for (ExternalManufacturingLineDTO line : safe(lines)) {
-            if (line.getProductId() == null) throw new BusinessRuleException("اختر صنفًا لكل صف");
-            if (material) {
-                positive(line.getQuantity(), "الكمية المرسلة");
-            } else if (line.getReceivedQuantity() == null || line.getReceivedQuantity().compareTo(BigDecimal.ZERO) <= 0) {
-                throw new BusinessRuleException("سجل كمية المنتج التي وصلت فعليًا للمخزن");
-            }
-            if (material && line.getWarehouseId() == null)
-                throw new BusinessRuleException("اختر مخزن خروج لكل خامة");
-            if (!material && line.getWarehouseId() == null)
-                throw new BusinessRuleException("اختر مخزن دخول لكل منتج ناتج");
-            if (!seen.add(stockKey(line.getWarehouseId(), line.getProductId())))
-                throw new BusinessRuleException("لا تكرر نفس الصنف من نفس المخزن في الجدول");
-        }
-    }
-
-    private void positive(BigDecimal value, String label) {
-        if (value == null || value.compareTo(BigDecimal.ZERO) <= 0) throw new BusinessRuleException(label + " يجب أن تكون أكبر من صفر");
+        if (safe(dto.getMaterials()).isEmpty() && safe(dto.getProducts()).isEmpty()
+                && safe(dto.getReturns()).isEmpty()
+                && dto.getSourceWarehouseId() == null && dto.getReceivingWarehouseId() == null)
+            throw new BusinessRuleException("اختر مخزنًا لأمر التصنيع");
     }
 
     private void applyHeader(ExternalManufacturingOrder order, ExternalManufacturingOrderDTO dto) {
-        order.setManufacturer(dto.getManufacturer().trim());
-        Long sourceId = dto.getMaterials().get(0).getWarehouseId();
-        if (sourceId == null) sourceId = dto.getSourceWarehouseId();
-        Long receivingId = safe(dto.getProducts()).isEmpty() ? sourceId : dto.getProducts().get(0).getWarehouseId();
-        if (receivingId == null) receivingId = dto.getReceivingWarehouseId();
-        order.setSourceWarehouse(warehouseRepository.findById(sourceId).orElseThrow(() -> new ResourceNotFoundException("مخزن خروج الخامة غير موجود")));
-        order.setReceivingWarehouse(warehouseRepository.findById(receivingId).orElseThrow(() -> new ResourceNotFoundException("مخزن دخول المنتج غير موجود")));
+        order.setManufacturer(dto.getManufacturer() == null ? "" : dto.getManufacturer().trim());
+        Long sourceId = dto.getSourceWarehouseId();
+        if (sourceId == null && !safe(dto.getMaterials()).isEmpty())
+            sourceId = dto.getMaterials().get(0).getWarehouseId();
+        if (sourceId == null && !safe(dto.getReturns()).isEmpty())
+            sourceId = dto.getReturns().get(0).getWarehouseId();
+        Long receivingId = dto.getReceivingWarehouseId();
+        if (receivingId == null && !safe(dto.getProducts()).isEmpty())
+            receivingId = dto.getProducts().get(0).getWarehouseId();
+        if (sourceId == null) sourceId = receivingId;
+        if (receivingId == null) receivingId = sourceId;
+        order.setSourceWarehouse(warehouse(sourceId));
+        order.setReceivingWarehouse(warehouse(receivingId));
         order.setOrderDate(dto.getOrderDate() == null ? LocalDate.now() : dto.getOrderDate());
         order.setExpectedDeliveryDate(dto.getExpectedDeliveryDate());
-        order.setStatus(dto.getStatus() == null ? ExternalManufacturingStatus.IN_PROGRESS : dto.getStatus());
+        order.setStatus(dto.getStatus() == null
+                ? (order.getStatus() == null ? ExternalManufacturingStatus.IN_PROGRESS : order.getStatus())
+                : dto.getStatus());
         order.setWastageQuantity(dto.getWastageQuantity() == null ? BigDecimal.ZERO : dto.getWastageQuantity());
         order.setNotes(dto.getNotes());
     }
@@ -183,24 +193,24 @@ public class ExternalManufacturingService {
         for (ExternalManufacturingLineDTO line : safe(dto.getMaterials())) {
             ExternalManufacturingMaterial row = new ExternalManufacturingMaterial();
             row.setOrder(order); row.setProduct(product(line.getProductId()));
-            row.setWarehouse(warehouse(line.getWarehouseId() == null ? dto.getSourceWarehouseId() : line.getWarehouseId()));
-            row.setQuantitySent(line.getQuantity()); row.setNotes(line.getNotes());
+            row.setWarehouse(warehouse(line.getWarehouseId() == null ? order.getSourceWarehouse().getId() : line.getWarehouseId()));
+            row.setQuantitySent(zero(line.getQuantity())); row.setNotes(line.getNotes());
             order.getMaterials().add(row);
         }
         for (ExternalManufacturingLineDTO line : safe(dto.getProducts())) {
             ExternalManufacturingProduct row = new ExternalManufacturingProduct();
             row.setOrder(order); row.setProduct(product(line.getProductId()));
-            row.setWarehouse(warehouse(line.getWarehouseId() == null ? dto.getReceivingWarehouseId() : line.getWarehouseId()));
-            row.setReceivedQuantity(line.getReceivedQuantity());
-            row.setExpectedQuantity(line.getReceivedQuantity());
+            row.setWarehouse(warehouse(line.getWarehouseId() == null ? order.getReceivingWarehouse().getId() : line.getWarehouseId()));
+            row.setReceivedQuantity(zero(line.getReceivedQuantity()));
+            row.setExpectedQuantity(line.getExpectedQuantity() == null ? zero(line.getReceivedQuantity()) : line.getExpectedQuantity());
             row.setNotes(line.getNotes()); order.getProducts().add(row);
         }
         for (ExternalManufacturingLineDTO line : safe(dto.getReturns())) {
             ExternalManufacturingReturn row = new ExternalManufacturingReturn();
             row.setOrder(order); row.setProduct(product(line.getProductId()));
-            row.setWarehouse(warehouse(line.getWarehouseId() == null ? dto.getSourceWarehouseId() : line.getWarehouseId()));
-            row.setQuantity(line.getQuantity());
-            row.setReturnDate(line.getDate() == null || line.getDate().isBlank() ? LocalDate.now() : LocalDate.parse(line.getDate()));
+            row.setWarehouse(warehouse(line.getWarehouseId() == null ? order.getSourceWarehouse().getId() : line.getWarehouseId()));
+            row.setQuantity(zero(line.getQuantity()));
+            row.setReturnDate(parseDateOrToday(line.getDate()));
             row.setNotes(line.getNotes()); order.getReturns().add(row);
         }
     }
@@ -209,60 +219,115 @@ public class ExternalManufacturingService {
     private Warehouse warehouse(Long id) { return warehouseRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("المخزن غير موجود: " + id)); }
     private String stockKey(Long warehouseId, Long productId) { return warehouseId + ":" + productId; }
 
-    private void applyStock(ExternalManufacturingOrder order, boolean recordMovements) {
+    /** One signed stock effect of an order, with its movement memo. */
+    private record StockLeg(Warehouse warehouse, Product product,
+                            BigDecimal delta, String memo, boolean record) {
+        StockGuard.Leg guardLeg() {
+            return StockGuard.Leg.of(warehouse, product, delta);
+        }
+    }
+
+    /** Stock effect of the order as it currently stands. */
+    private List<StockLeg> appliedStockLegs(ExternalManufacturingOrder order) {
         String memo = "أمر تصنيع " + order.getOrderNumber();
+        List<StockLeg> legs = new ArrayList<>();
         if (order.getStatus() != ExternalManufacturingStatus.CANCELLED) {
-            for (ExternalManufacturingMaterial material : order.getMaterials()) changeStock(material.getWarehouse(), material.getProduct(), material.getQuantitySent().negate(), memo + " - صرف خامة");
-            for (ExternalManufacturingReturn returned : order.getReturns()) changeStock(returned.getWarehouse(), returned.getProduct(), returned.getQuantity(), memo + " - مرتجع خامة");
+            for (ExternalManufacturingMaterial material : order.getMaterials())
+                legs.add(new StockLeg(material.getWarehouse(), material.getProduct(),
+                        zero(material.getQuantitySent()).negate(), memo + " - صرف خامة", true));
+            for (ExternalManufacturingReturn returned : order.getReturns())
+                legs.add(new StockLeg(returned.getWarehouse(), returned.getProduct(),
+                        zero(returned.getQuantity()), memo + " - مرتجع خامة", true));
         }
         for (ExternalManufacturingProduct output : order.getProducts())
-            if (output.getReceivedQuantity().compareTo(BigDecimal.ZERO) > 0) changeStock(output.getWarehouse(), output.getProduct(), output.getReceivedQuantity(), memo + " - استلام منتج", recordMovements);
+            if (zero(output.getReceivedQuantity()).compareTo(BigDecimal.ZERO) != 0)
+                legs.add(new StockLeg(output.getWarehouse(), output.getProduct(),
+                        output.getReceivedQuantity(), memo + " - استلام منتج", true));
+        return legs;
     }
 
-    private void reverseStock(ExternalManufacturingOrder order, String memo) {
+    /** Exact reversal of {@link #appliedStockLegs} for edit/delete. */
+    private List<StockLeg> reverseStockLegs(ExternalManufacturingOrder order, String memo) {
+        List<StockLeg> legs = new ArrayList<>();
         if (order.getStatus() != ExternalManufacturingStatus.CANCELLED) {
-            for (ExternalManufacturingMaterial material : order.getMaterials()) changeStock(material.getWarehouse(), material.getProduct(), material.getQuantitySent(), memo + " - عكس صرف خامة");
-            for (ExternalManufacturingReturn returned : order.getReturns()) changeStock(returned.getWarehouse(), returned.getProduct(), returned.getQuantity().negate(), memo + " - عكس مرتجع خامة");
+            for (ExternalManufacturingMaterial material : order.getMaterials())
+                legs.add(new StockLeg(material.getWarehouse(), material.getProduct(),
+                        zero(material.getQuantitySent()), memo + " - عكس صرف خامة", true));
+            for (ExternalManufacturingReturn returned : order.getReturns())
+                legs.add(new StockLeg(returned.getWarehouse(), returned.getProduct(),
+                        zero(returned.getQuantity()).negate(), memo + " - عكس مرتجع خامة", true));
         }
         for (ExternalManufacturingProduct output : order.getProducts())
-            if (output.getReceivedQuantity().compareTo(BigDecimal.ZERO) > 0) changeStock(output.getWarehouse(), output.getProduct(), output.getReceivedQuantity().negate(), memo + " - عكس استلام منتج");
+            if (zero(output.getReceivedQuantity()).compareTo(BigDecimal.ZERO) != 0)
+                legs.add(new StockLeg(output.getWarehouse(), output.getProduct(),
+                        output.getReceivedQuantity().negate(), memo + " - عكس استلام منتج", true));
+        return legs;
     }
 
-    private void dispatchOutstandingMaterials(ExternalManufacturingOrder order, String memo) {
+    /**
+     * Outstanding materials (sent minus returned) for cancel/reactivate.
+     * {@code restore} returns them to stock; otherwise they are
+     * dispatched again. Per-material amounts match the historical
+     * behaviour, including duplicate material lines.
+     */
+    private List<StockLeg> outstandingMaterialLegs(
+            ExternalManufacturingOrder order, String memo, boolean restore) {
         Map<String, BigDecimal> returned = order.getReturns().stream().collect(Collectors.groupingBy(r -> stockKey(r.getWarehouse().getId(), r.getProduct().getId()), Collectors.reducing(BigDecimal.ZERO, ExternalManufacturingReturn::getQuantity, BigDecimal::add)));
+        List<StockLeg> legs = new ArrayList<>();
         for (ExternalManufacturingMaterial material : order.getMaterials()) {
-            BigDecimal outstanding = material.getQuantitySent().subtract(returned.getOrDefault(stockKey(material.getWarehouse().getId(), material.getProduct().getId()), BigDecimal.ZERO));
-            if (outstanding.compareTo(BigDecimal.ZERO) > 0) changeStock(material.getWarehouse(), material.getProduct(), outstanding.negate(), memo);
+            BigDecimal outstanding = zero(material.getQuantitySent()).subtract(returned.getOrDefault(stockKey(material.getWarehouse().getId(), material.getProduct().getId()), BigDecimal.ZERO));
+            if (outstanding.compareTo(BigDecimal.ZERO) != 0)
+                legs.add(new StockLeg(material.getWarehouse(), material.getProduct(),
+                        restore ? outstanding : outstanding.negate(), memo, true));
         }
+        return legs;
     }
 
-    private void restoreOutstandingMaterials(ExternalManufacturingOrder order, String memo) {
-        Map<String, BigDecimal> returned = order.getReturns().stream().collect(Collectors.groupingBy(r -> stockKey(r.getWarehouse().getId(), r.getProduct().getId()), Collectors.reducing(BigDecimal.ZERO, ExternalManufacturingReturn::getQuantity, BigDecimal::add)));
-        for (ExternalManufacturingMaterial material : order.getMaterials()) {
-            BigDecimal outstanding = material.getQuantitySent().subtract(returned.getOrDefault(stockKey(material.getWarehouse().getId(), material.getProduct().getId()), BigDecimal.ZERO));
-            if (outstanding.compareTo(BigDecimal.ZERO) > 0) changeStock(material.getWarehouse(), material.getProduct(), outstanding, memo);
-        }
-    }
-
-    private void reverseReceivedProducts(ExternalManufacturingOrder order, String memo) {
+    private List<StockLeg> reverseReceivedProductLegs(ExternalManufacturingOrder order, String memo) {
+        List<StockLeg> legs = new ArrayList<>();
         for (ExternalManufacturingProduct output : order.getProducts()) {
-            if (output.getReceivedQuantity().compareTo(BigDecimal.ZERO) <= 0) continue;
-            try {
-                changeStock(output.getWarehouse(), output.getProduct(), output.getReceivedQuantity().negate(),
-                        memo + " - عكس استلام منتج");
-            } catch (InsufficientStockException exception) {
-                throw new BusinessRuleException("لا يمكن إلغاء أمر التصنيع: كمية المنتج النهائي المتاحة غير كافية في المخزن.");
-            }
+            if (zero(output.getReceivedQuantity()).compareTo(BigDecimal.ZERO) == 0) continue;
+            legs.add(new StockLeg(output.getWarehouse(), output.getProduct(),
+                    output.getReceivedQuantity().negate(), memo + " - عكس استلام منتج", true));
+        }
+        return legs;
+    }
+
+    private List<StockLeg> restoreReceivedProductLegs(ExternalManufacturingOrder order, String memo) {
+        List<StockLeg> legs = new ArrayList<>();
+        for (ExternalManufacturingProduct output : order.getProducts())
+            if (zero(output.getReceivedQuantity()).compareTo(BigDecimal.ZERO) != 0)
+                legs.add(new StockLeg(output.getWarehouse(), output.getProduct(),
+                        output.getReceivedQuantity(), memo + " - إعادة استلام منتج", true));
+        return legs;
+    }
+
+    /**
+     * Locks each warehouse/stock row in key order and rejects a net
+     * deduction above the available quantity before anything is applied.
+     * A missing stock row means zero available and is not created here.
+     */
+    private void validateNetStockDeductions(List<StockLeg> legs) {
+        for (StockGuard.Leg leg : StockGuard.aggregate(
+                legs.stream().map(StockLeg::guardLeg).toList())) {
+            Warehouse lockedWarehouse = warehouseRepository.findByIdForUpdate(leg.warehouseId())
+                    .orElseThrow(() -> new ResourceNotFoundException("المخزن غير موجود: " + leg.warehouseId()));
+            WarehouseStock stock = stockRepository
+                    .findByWarehouseIdAndProductIdForUpdate(leg.warehouseId(), leg.productId())
+                    .orElse(null);
+            StockGuard.requireAvailable(
+                    leg.withWarehouseName(lockedWarehouse.getName()),
+                    stock == null ? BigDecimal.ZERO : zero(stock.getQuantity()));
         }
     }
 
-    private void restoreReceivedProducts(ExternalManufacturingOrder order, String memo) {
-        for (ExternalManufacturingProduct output : order.getProducts())
-            if (output.getReceivedQuantity().compareTo(BigDecimal.ZERO) > 0)
-                changeStock(output.getWarehouse(), output.getProduct(), output.getReceivedQuantity(),
-                        memo + " - إعادة استلام منتج");
+    private void applyStockLegs(List<StockLeg> legs) {
+        for (StockLeg leg : legs)
+            changeStock(leg.warehouse(), leg.product(), leg.delta(), leg.memo(), leg.record());
     }
 
+    // Applies one already-validated leg; availability is judged on the
+    // aggregated net effect in validateNetStockDeductions, not per leg.
     private void changeStock(Warehouse warehouse, Product product, BigDecimal delta, String memo) { changeStock(warehouse, product, delta, memo, true); }
     private void changeStock(Warehouse warehouse, Product product, BigDecimal delta, String memo, boolean record) {
         if (delta.compareTo(BigDecimal.ZERO) == 0) return;
@@ -270,12 +335,9 @@ public class ExternalManufacturingService {
                 .orElseThrow(() -> new ResourceNotFoundException("المخزن غير موجود: " + warehouse.getId()));
         WarehouseStock stock = stockRepository.findByWarehouseIdAndProductIdForUpdate(warehouse.getId(), product.getId()).orElse(null);
         if (stock == null) {
-            if (delta.compareTo(BigDecimal.ZERO) < 0) throw new InsufficientStockException(product.getId(), warehouse.getId(), delta.negate(), BigDecimal.ZERO);
             stock = new WarehouseStock(); stock.setWarehouse(warehouse); stock.setProduct(product); stock.setQuantity(BigDecimal.ZERO);
         }
-        BigDecimal next = stock.getQuantity().add(delta);
-        if (next.compareTo(BigDecimal.ZERO) < 0) throw new InsufficientStockException(product.getId(), warehouse.getId(), delta.negate(), stock.getQuantity());
-        stock.setQuantity(next); stockRepository.save(stock);
+        stock.setQuantity(zero(stock.getQuantity()).add(delta)); stockRepository.save(stock);
         if (record) {
             InventoryMovement movement = new InventoryMovement(); movement.setWarehouse(warehouse); movement.setProduct(product);
             movement.setType(delta.compareTo(BigDecimal.ZERO) > 0 ? MovementType.IN : MovementType.OUT); movement.setQuantity(delta.abs());
@@ -312,4 +374,9 @@ public class ExternalManufacturingService {
         line.setProductName(product.getName()); line.setUnit(product.getUnit()); line.setWarehouseId(warehouse.getId()); line.setWarehouseName(warehouse.getName()); line.setNotes(notes); return line;
     }
     private <T> List<T> safe(List<T> items) { return items == null ? List.of() : items; }
+    private static BigDecimal zero(BigDecimal value) { return value == null ? BigDecimal.ZERO : value; }
+    private static LocalDate parseDateOrToday(String value) {
+        if (value == null || value.isBlank()) return LocalDate.now();
+        try { return LocalDate.parse(value.trim()); } catch (RuntimeException e) { return LocalDate.now(); }
+    }
 }

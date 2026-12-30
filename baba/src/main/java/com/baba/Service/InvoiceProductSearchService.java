@@ -17,25 +17,21 @@ public class InvoiceProductSearchService {
  @Transactional(readOnly=true) public Result search(String keyword,InvoiceType type,InvoiceDirection direction,Long customerId,int page,int size){
   int safePage=Math.max(0,Math.min(page,10000)),safeSize=Math.max(1,Math.min(size,50));
   String term=keyword==null?"":keyword.trim().toLowerCase(Locale.ROOT);
-  if(term.isEmpty())return new Result(List.of(),safePage,safeSize,false);
-  if(term.length()>100)throw new BusinessRuleException("كلمة البحث طويلة جدًا.");
   String compactTerm=term.replaceAll("(?U)\\s+", "");
   boolean purchase=direction==InvoiceDirection.PURCHASE;
   Customer customer=null;
-  if(customerId!=null){customer=customers.findById(customerId).orElseThrow(()->new ResourceNotFoundException("Customer not found"));if(!customer.isVisible())throw new BusinessRuleException("العميل غير متاح.");}
-  if(purchase){if(customer==null)throw new BusinessRuleException("اختر العميل الذي تشتري منه.");}
-  else if(type!=InvoiceType.SMALL_WHOLESALE){if(customer==null||!customer.getCategory().name().equals(type.name()))throw new BusinessRuleException("اختر العميل المناسب لنوع الفاتورة.");}
-  else if(customer!=null)throw new BusinessRuleException("فاتورة القطاعي لا تستخدم حساب عميل مسجل.");
+  if(customerId!=null){customer=customers.findById(customerId).orElseThrow(()->new ResourceNotFoundException("Customer not found"));}
+  if(type==null)type=customer!=null&&customer.getCategory()!=null?InvoiceType.valueOf(customer.getCategory().name()):InvoiceType.SMALL_WHOLESALE;
   List<Option> options=new ArrayList<>();
   if(purchase){
-   var query=em.createQuery("select stock, coalesce(cp.price,p.purchasePrice) from WarehouseStock stock join fetch stock.product p join fetch stock.warehouse w left join CustomerPrice cp on cp.product=p and cp.customer.id=:customerId where p.active=true and (replace(lower(p.name),' ','') like :compactTerm or lower(coalesce(p.code,'')) like :term) order by p.name,p.id,w.id",Object[].class);
+   var query=em.createQuery("select stock, coalesce(cp.price,p.purchasePrice) from WarehouseStock stock join fetch stock.product p join fetch stock.warehouse w left join CustomerPrice cp on cp.product=p and cp.customer.id=:customerId where (replace(lower(p.name),' ','') like :compactTerm or lower(coalesce(p.code,'')) like :term) order by p.name,p.id,w.id",Object[].class);
    query.setParameter("customerId",customerId).setParameter("term","%"+term+"%").setParameter("compactTerm","%"+compactTerm+"%").setFirstResult(safePage*safeSize).setMaxResults(safeSize+1);
    for(Object[] row:query.getResultList()){WarehouseStock stock=(WarehouseStock)row[0];Product p=stock.getProduct();Warehouse w=stock.getWarehouse();options.add(new Option(p.getId()+":"+w.getId(),p.getId(),p.getName(),p.getCode(),w.getId(),w.getName(),stock.getQuantity(),(BigDecimal)row[1]));}
   }else{
-   boolean fixed=type==InvoiceType.BIG_WHOLESALE&&customer!=null&&customer.hasFixedPrices();
+   boolean fixed=customer!=null&&customer.hasFixedPrices();
    PriceCategory category=type==InvoiceType.SMALL_WHOLESALE?PriceCategory.SMALL_WHOLESALE:PriceCategory.MEDIUM_WHOLESALE;
-   var query=em.createQuery("select stock, case when :fixed=true and cp.price is not null then cp.price else coalesce(gp.price,p.wholesalePrice) end from WarehouseStock stock join fetch stock.product p join fetch stock.warehouse w left join CustomerPrice cp on cp.product=p and cp.customer.id=:customerId left join ProductPrice gp on gp.product=p and gp.category=:category where stock.quantity>0 and p.active=true and (replace(lower(p.name),' ','') like :compactTerm or lower(coalesce(p.code,'')) like :term) and (:big=true or gp.price is not null) order by p.name,p.id,w.id",Object[].class);
-   query.setParameter("fixed",fixed).setParameter("big",type==InvoiceType.BIG_WHOLESALE).setParameter("customerId",customerId).setParameter("category",category).setParameter("term","%"+term+"%").setParameter("compactTerm","%"+compactTerm+"%").setFirstResult(safePage*safeSize).setMaxResults(safeSize+1);
+   var query=em.createQuery("select stock, case when :fixed=true and cp.price is not null then cp.price else coalesce(gp.price,p.wholesalePrice) end from WarehouseStock stock join fetch stock.product p join fetch stock.warehouse w left join CustomerPrice cp on cp.product=p and cp.customer.id=:customerId left join ProductPrice gp on gp.product=p and gp.category=:category where (replace(lower(p.name),' ','') like :compactTerm or lower(coalesce(p.code,'')) like :term) order by p.name,p.id,w.id",Object[].class);
+   query.setParameter("fixed",fixed).setParameter("customerId",customerId).setParameter("category",category).setParameter("term","%"+term+"%").setParameter("compactTerm","%"+compactTerm+"%").setFirstResult(safePage*safeSize).setMaxResults(safeSize+1);
    for(Object[] row:query.getResultList()){WarehouseStock stock=(WarehouseStock)row[0];Product p=stock.getProduct();Warehouse w=stock.getWarehouse();options.add(new Option(p.getId()+":"+w.getId(),p.getId(),p.getName(),p.getCode(),w.getId(),w.getName(),stock.getQuantity(),(BigDecimal)row[1]));}
   }
   boolean more=options.size()>safeSize;if(more)options=options.subList(0,safeSize);

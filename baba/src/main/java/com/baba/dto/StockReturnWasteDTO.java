@@ -1,6 +1,5 @@
 package com.baba.dto;
 
-import jakarta.validation.constraints.DecimalMin;
 
 import com.baba.enums.StockOperationType;
 import java.math.BigDecimal;
@@ -24,13 +23,10 @@ public class StockReturnWasteDTO {
     private String customerDisplayName;
     private String invoiceType;
     private LocalDate invoiceDate;
-    @DecimalMin("0")
     private BigDecimal invoiceItemQuantity;
-    @DecimalMin("0")
     private BigDecimal returnedQuantity;
     private BigDecimal soldUnitPrice;
     private BigDecimal customerBalanceImpact;
-    @DecimalMin(value = "0", inclusive = false)
     private BigDecimal quantity;
     private LocalDate operationDate;
     private BigDecimal unitCost;

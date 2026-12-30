@@ -1,6 +1,5 @@
 package com.baba.dto;
 
-import jakarta.validation.constraints.DecimalMin;
 
 import com.baba.enums.InvoiceType;
 import java.math.BigDecimal;
@@ -19,11 +18,8 @@ public class ReturnableInvoiceItemDTO {
     private String productName;
     private String productCode;
     private String unit;
-    @DecimalMin("0")
     private BigDecimal soldQuantity;
-    @DecimalMin("0")
     private BigDecimal returnedQuantity;
-    @DecimalMin("0")
     private BigDecimal availableQuantity;
     private BigDecimal unitPrice;
 

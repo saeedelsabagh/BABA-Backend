@@ -5,7 +5,7 @@ import java.time.Instant;
 public class RegistrationCode {
  @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
  @Column(nullable=false,unique=true,length=64) private String codeHash;
- @Column(nullable=false,length=100) private String label;
+ @Column(nullable=false,columnDefinition="TEXT") private String label;
  @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="created_by") private User createdBy;
  @Column(nullable=false,updatable=false) private Instant createdAt=Instant.now();
  private Instant revokedAt;

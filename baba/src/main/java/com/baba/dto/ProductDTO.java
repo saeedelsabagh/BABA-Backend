@@ -1,30 +1,20 @@
 package com.baba.dto;
 
-import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
 public class ProductDTO {
     private Long id;
 
-    @NotBlank(message = "Product name is required")
-    @Size(max = 150, message = "Product name must not exceed 150 characters")
     private String name;
 
-    @Size(max = 80, message = "Product code must not exceed 80 characters")
     private String code;
 
-    @Size(max = 1000, message = "Description must not exceed 1000 characters")
     private String description;
 
-    @Size(max = 80, message = "Unit must not exceed 80 characters")
     private String unit;
 
-    @DecimalMin(value = "0.00", message = "Purchase price cannot be negative")
     private BigDecimal purchasePrice;
 
-    @DecimalMin(value = "0.00", message = "Wholesale price cannot be negative")
     private BigDecimal wholesalePrice;
 
     public Long getId() { return id; }

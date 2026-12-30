@@ -5,7 +5,6 @@ import com.baba.Service.CustomerLedgerService;
 import com.baba.dto.CustomerDTO;
 import com.baba.dto.PagedResponse;
 import com.baba.enums.CustomerCategory;
-import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -82,14 +81,14 @@ public class CustomerController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public CustomerDTO createCustomer(@Valid @RequestBody CustomerDTO dto) {
+    public CustomerDTO createCustomer(@RequestBody(required = false) CustomerDTO dto) {
         return customerService.create(dto);
     }
 
     @PutMapping("/{customerId}")
     public CustomerDTO updateCustomer(
             @PathVariable Long customerId,
-            @Valid @RequestBody CustomerDTO dto
+            @RequestBody(required = false) CustomerDTO dto
     ) {
         return customerService.update(customerId, dto);
     }

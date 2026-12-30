@@ -1,21 +1,15 @@
 package com.baba.dto;
 
 import com.baba.enums.PriceCategory;
-import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 
 public class ProductPriceDTO {
     private Long id;
 
-    @NotNull(message = "Product ID is required")
     private Long productId;
 
-    @NotNull(message = "Price category is required")
     private PriceCategory category;
 
-    @NotNull(message = "Price is required")
-    @DecimalMin(value = "0.00", message = "Price cannot be negative")
     private BigDecimal price;
 
     private String productName;

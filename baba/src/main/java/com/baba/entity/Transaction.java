@@ -24,33 +24,34 @@ public class Transaction {
     private Invoice invoice;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(columnDefinition = "TEXT")
     private TransactionType type;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(columnDefinition = "TEXT")
     private PaymentMethod paymentMethod;
 
-    @Column(nullable = false, precision = 12, scale = 2)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal amount;
 
-    @Column(precision = 12, scale = 2)
+    @Column(precision = 30, scale = 10)
     private BigDecimal customerBalanceImpact;
 
-    @Column(nullable = false)
+    @Column
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    @Column(columnDefinition = "TEXT")
     private String reference;
-    @Column(length = 1000)
+    @Column(columnDefinition = "TEXT")
     private String notes;
 
-    @Column(length = 100)
+    @Column(columnDefinition = "TEXT")
     private String paymentMethodDetails;
 
-    @Column(length = 255)
+    @Column(columnDefinition = "TEXT")
     private String receiptFileName;
 
-    @Column(length = 100)
+    @Column(columnDefinition = "TEXT")
     private String receiptContentType;
 
     public Transaction() {}

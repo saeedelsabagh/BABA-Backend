@@ -8,7 +8,6 @@ import com.baba.enums.CustomerCategory;
 import com.baba.enums.MovementType;
 import com.baba.enums.StockOperationType;
 import com.baba.exception.BusinessRuleException;
-import com.baba.exception.InsufficientStockException;
 import com.baba.exception.ResourceNotFoundException;
 import com.baba.repository.*;
 import jakarta.persistence.EntityManager;
@@ -74,10 +73,7 @@ public class StockReturnWasteService {
 
     @Transactional(readOnly = true)
     public List<ReturnableInvoiceItemDTO> getReturnableInvoiceItems(LocalDate date, Long customerId, InvoiceType invoiceType) {
-        if (date == null) throw new BusinessRuleException("حدد تاريخ الفاتورة.");
-        if (invoiceType != null && (invoiceType == InvoiceType.BIG_WHOLESALE || invoiceType == InvoiceType.MEDIUM_WHOLESALE) && customerId == null) {
-            throw new BusinessRuleException("اكتب اسم العميل واختاره من القائمة للبحث في فواتير الجملة.");
-        }
+        if (date == null) date = LocalDate.now();
         if (customerId != null) {
             customerRepository.findById(customerId).orElseThrow(() -> new ResourceNotFoundException("العميل غير موجود."));
         }
@@ -87,7 +83,6 @@ public class StockReturnWasteService {
         if (invoices.isEmpty()) return List.of();
         Map<Long, List<InvoiceItem>> itemsByInvoice = invoiceItemRepository.findByInvoiceIdInAndActiveTrue(
                 invoices.stream().map(Invoice::getId).toList()).stream()
-                .filter(item -> item.getQuantity().compareTo(item.getReturnedQuantity()) > 0)
                 .collect(Collectors.groupingBy(item -> item.getInvoice().getId()));
         List<Long> itemIds = itemsByInvoice.values().stream().flatMap(List::stream).map(InvoiceItem::getId).toList();
         Map<Long, Long> warehouseByItem = new HashMap<>();
@@ -100,7 +95,7 @@ public class StockReturnWasteService {
         for (Invoice invoice : invoices) {
             Long actualCustomerId = invoice.getCustomer() == null ? null : invoice.getCustomer().getId();
             for (InvoiceItem item : itemsByInvoice.getOrDefault(invoice.getId(), List.of())) {
-                BigDecimal available = item.getQuantity().subtract(item.getReturnedQuantity());
+                BigDecimal available = zero(item.getQuantity()).subtract(zero(item.getReturnedQuantity()));
                 ReturnableInvoiceItemDTO row = new ReturnableInvoiceItemDTO();
                 row.setInvoiceItemId(item.getId()); row.setInvoiceId(invoice.getId());
                 row.setInvoiceNumber(invoice.getInvoiceNumber()); row.setInvoiceDate(date); row.setInvoiceType(invoice.getType());
@@ -117,11 +112,18 @@ public class StockReturnWasteService {
     }
 
     public StockReturnWasteDTO create(StockReturnWasteDTO dto) {
+        if (dto == null) dto = new StockReturnWasteDTO();
         validate(dto);
         StockReturnWaste operation = new StockReturnWaste();
         ReturnContext context = prepareContext(dto);
         Customer lockedCustomer = lockCustomers(context.customer() == null ? null : context.customer().getId())
                 .get(dto.getCustomerId());
+        // WASTE deducts and must not exceed the available quantity
+        // (RETURN adds stock; a negative RETURN quantity deducts and is
+        // judged by the same net-delta rule). Checked before saving.
+        validateNetStockDeductions(List.of(StockGuard.Leg.of(
+                context.warehouse(), context.product(),
+                signedDelta(dto.getType(), dto.getQuantity()))));
         applyDetails(operation, dto, context);
         operation.setOperationNumber("PENDING-" + System.nanoTime());
         operationRepository.saveAndFlush(operation);
@@ -133,6 +135,7 @@ public class StockReturnWasteService {
     }
 
     public StockReturnWasteDTO update(Long id, StockReturnWasteDTO dto) {
+        if (dto == null) dto = new StockReturnWasteDTO();
         validate(dto);
         StockReturnWaste operation = findForUpdate(id);
         ReturnContext context = prepareContext(dto);
@@ -145,9 +148,20 @@ public class StockReturnWasteService {
         BigDecimal previousDelta = signedDelta(operation.getType(), operation.getQuantity());
         BigDecimal nextDelta = signedDelta(dto.getType(), dto.getQuantity());
 
+        // Same warehouse/product: only the net difference is judged, so
+        // re-saving or reducing a waste is never blocked. Moving the
+        // operation judges the reversal leg on the old warehouse and the
+        // new leg on the new warehouse, both before either is applied.
         if (sameStockKey) {
+            validateNetStockDeductions(List.of(StockGuard.Leg.of(
+                    operation.getWarehouse(), operation.getProduct(),
+                    nextDelta.subtract(previousDelta))));
             changeStock(operation.getWarehouse(), operation.getProduct(), nextDelta.subtract(previousDelta));
         } else {
+            validateNetStockDeductions(List.of(
+                    StockGuard.Leg.of(operation.getWarehouse(), operation.getProduct(),
+                            previousDelta.negate()),
+                    StockGuard.Leg.of(nextWarehouse, nextProduct, nextDelta)));
             changeStock(operation.getWarehouse(), operation.getProduct(), previousDelta.negate());
             changeStock(nextWarehouse, nextProduct, nextDelta);
         }
@@ -172,6 +186,10 @@ public class StockReturnWasteService {
         StockReturnWaste operation = findForUpdate(id);
         Customer lockedCustomer = lockCustomers(operation.getCustomer() == null ? null : operation.getCustomer().getId())
                 .get(operation.getCustomer() == null ? null : operation.getCustomer().getId());
+        // Deleting WASTE returns stock; deleting RETURN deducts and is checked.
+        validateNetStockDeductions(List.of(StockGuard.Leg.of(
+                operation.getWarehouse(), operation.getProduct(),
+                signedDelta(operation.getType(), operation.getQuantity()).negate())));
         changeStock(operation.getWarehouse(), operation.getProduct(), signedDelta(operation.getType(), operation.getQuantity()).negate());
         reverseInvoiceReturn(operation);
         reverseCustomerBalance(operation, lockedCustomer);
@@ -185,16 +203,47 @@ public class StockReturnWasteService {
     }
 
     public void deleteForInvoiceItems(List<Long> itemIds) {
-        if (itemIds == null || itemIds.isEmpty()) return;
-        List<StockReturnWaste> operations = new ArrayList<>();
-        for (Long operationId : operationRepository.findIdsForInvoiceItems(itemIds).stream().sorted().toList()) {
-            StockReturnWaste operation = lockOperation(operationId);
-            if (operation == null || operation.getInvoiceItem() == null
-                    || !itemIds.contains(operation.getInvoiceItem().getId())) continue;
-            operations.add(operation);
-        }
+        deleteForInvoiceItems(itemIds, true);
+    }
+
+    /**
+     * Locks the operations (and their customers, preserving the usual
+     * lock order) and returns the signed stock effect of deleting them,
+     * so a caller deleting a whole invoice can judge those reversals
+     * together with the invoice's own stock reversal as one net amount
+     * per warehouse/product instead of blocking a leg that the invoice
+     * reversal itself offsets.
+     */
+    public List<StockGuard.Leg> lockAndReverseStockLegsForInvoiceItems(List<Long> itemIds) {
+        List<StockReturnWaste> operations = loadOperationsForInvoiceItems(itemIds);
+        lockCustomers(operations.stream()
+                .map(StockReturnWaste::getCustomer).filter(Objects::nonNull)
+                .map(Customer::getId).toArray(Long[]::new));
+        return operations.stream()
+                .map(operation -> StockGuard.Leg.of(
+                        operation.getWarehouse(), operation.getProduct(),
+                        signedDelta(operation.getType(), operation.getQuantity()).negate()))
+                .toList();
+    }
+
+    /** Caller has already validated the combined net deduction. */
+    public void deleteForInvoiceItemsWithPrevalidatedStock(List<Long> itemIds) {
+        deleteForInvoiceItems(itemIds, false);
+    }
+
+    private void deleteForInvoiceItems(List<Long> itemIds, boolean validateStock) {
+        List<StockReturnWaste> operations = loadOperationsForInvoiceItems(itemIds);
         Map<Long, Customer> lockedCustomers = lockCustomers(operations.stream()
                 .map(StockReturnWaste::getCustomer).filter(Objects::nonNull).map(Customer::getId).toArray(Long[]::new));
+        if (validateStock) {
+            // Aggregate every reversal per warehouse/product first, so a
+            // return deletion offset by a waste deletion is not blocked.
+            validateNetStockDeductions(operations.stream()
+                    .map(operation -> StockGuard.Leg.of(
+                            operation.getWarehouse(), operation.getProduct(),
+                            signedDelta(operation.getType(), operation.getQuantity()).negate()))
+                    .toList());
+        }
         for (StockReturnWaste operation : operations) {
             changeStock(operation.getWarehouse(), operation.getProduct(), signedDelta(operation.getType(), operation.getQuantity()).negate());
             reverseInvoiceReturn(operation);
@@ -209,6 +258,18 @@ public class StockReturnWasteService {
             operationRepository.delete(operation);
         }
         operationRepository.flush();
+    }
+
+    private List<StockReturnWaste> loadOperationsForInvoiceItems(List<Long> itemIds) {
+        if (itemIds == null || itemIds.isEmpty()) return List.of();
+        List<StockReturnWaste> operations = new ArrayList<>();
+        for (Long operationId : operationRepository.findIdsForInvoiceItems(itemIds).stream().sorted().toList()) {
+            StockReturnWaste operation = lockOperation(operationId);
+            if (operation == null || operation.getInvoiceItem() == null
+                    || !itemIds.contains(operation.getInvoiceItem().getId())) continue;
+            operations.add(operation);
+        }
+        return operations;
     }
 
     public void detachCustomer(Long customerId) {
@@ -228,22 +289,11 @@ public class StockReturnWasteService {
     }
 
     private void validate(StockReturnWasteDTO dto) {
-        if (dto == null || dto.getType() == null || dto.getWarehouseId() == null)
-            throw new BusinessRuleException("حدد نوع العملية والصنف والمخزن.");
-        if (dto.getType() == StockOperationType.WASTE && dto.getProductId() == null)
-            throw new BusinessRuleException("حدد الصنف التالف.");
-        if (dto.getType() == StockOperationType.RETURN && dto.getProductId() == null)
-            throw new BusinessRuleException("اختار صنف المرتجع.");
-        if (dto.getQuantity() == null || dto.getQuantity().compareTo(BigDecimal.ZERO) <= 0)
-            throw new BusinessRuleException("الكمية يجب أن تكون أكبر من صفر.");
-        if (dto.getOperationDate() == null)
-            throw new BusinessRuleException("تاريخ العملية مطلوب.");
-        if (dto.getReferenceNumber() != null && dto.getReferenceNumber().length() > 120)
-            throw new BusinessRuleException("رقم المرجع يجب ألا يزيد عن 120 حرفًا.");
-        if (dto.getCustomerName() != null && dto.getCustomerName().length() > 160)
-            throw new BusinessRuleException("اسم العميل يجب ألا يزيد عن 160 حرفًا.");
-        if (dto.getNotes() != null && dto.getNotes().length() > 1000)
-            throw new BusinessRuleException("الملاحظات يجب ألا تزيد عن 1000 حرف.");
+        if (dto.getProductId() == null || dto.getWarehouseId() == null)
+            throw new BusinessRuleException("حدد الصنف والمخزن.");
+        if (dto.getType() == null) dto.setType(StockOperationType.RETURN);
+        if (dto.getQuantity() == null) dto.setQuantity(BigDecimal.ZERO);
+        if (dto.getOperationDate() == null) dto.setOperationDate(LocalDate.now());
     }
 
     private ReturnContext prepareContext(StockReturnWasteDTO dto) {
@@ -258,11 +308,16 @@ public class StockReturnWasteService {
                     customer != null && customer.hasFixedPrices());
         }
         Warehouse warehouse = findWarehouse(dto.getWarehouseId());
-        BigDecimal unitCost = getUnitCost(product);
-        BigDecimal totalValue = dto.getType() == StockOperationType.RETURN
-                ? soldUnitPrice.multiply(dto.getQuantity())
-                : unitCost.multiply(dto.getQuantity());
-        return new ReturnContext(product, warehouse, null, customer, unitCost, soldUnitPrice, totalValue);
+        InvoiceItem invoiceItem = dto.getInvoiceItemId() == null ? null
+                : invoiceItemRepository.findById(dto.getInvoiceItemId()).orElse(null);
+        BigDecimal unitCost = dto.getUnitCost() == null ? getUnitCost(product) : dto.getUnitCost();
+        if (dto.getSoldUnitPrice() != null) soldUnitPrice = dto.getSoldUnitPrice();
+        BigDecimal totalValue = dto.getTotalValue() == null
+                ? (dto.getType() == StockOperationType.RETURN
+                        ? soldUnitPrice.multiply(zero(dto.getQuantity()))
+                        : unitCost.multiply(zero(dto.getQuantity())))
+                : dto.getTotalValue();
+        return new ReturnContext(product, warehouse, invoiceItem, customer, unitCost, soldUnitPrice, totalValue);
     }
 
     private void applyDetails(StockReturnWaste operation, StockReturnWasteDTO dto, ReturnContext context) {
@@ -284,12 +339,12 @@ public class StockReturnWasteService {
 
     private void applyInvoiceReturn(StockReturnWaste operation) {
         if (operation.getInvoiceItem() != null)
-            operation.getInvoiceItem().setReturnedQuantity(operation.getInvoiceItem().getReturnedQuantity().add(operation.getQuantity()));
+            operation.getInvoiceItem().setReturnedQuantity(zero(operation.getInvoiceItem().getReturnedQuantity()).add(zero(operation.getQuantity())));
     }
 
     private void reverseInvoiceReturn(StockReturnWaste operation) {
         if (operation.getInvoiceItem() != null)
-            operation.getInvoiceItem().setReturnedQuantity(operation.getInvoiceItem().getReturnedQuantity().subtract(operation.getQuantity()).max(BigDecimal.ZERO));
+            operation.getInvoiceItem().setReturnedQuantity(zero(operation.getInvoiceItem().getReturnedQuantity()).subtract(zero(operation.getQuantity())));
     }
 
     private void applyCustomerBalance(StockReturnWaste operation, Customer customer) {
@@ -297,18 +352,18 @@ public class StockReturnWasteService {
             operation.setCustomerBalanceImpact(BigDecimal.ZERO);
             return;
         }
-        BigDecimal before = customer.getBalance();
+        BigDecimal before = zero(customer.getBalance());
         BigDecimal credit = operation.getType() == StockOperationType.RETURN
-                ? operation.getTotalValue()
-                : operation.getSoldUnitPrice().multiply(operation.getQuantity());
-        BigDecimal after = before.subtract(credit).max(BigDecimal.ZERO);
+                ? zero(operation.getTotalValue())
+                : zero(operation.getSoldUnitPrice()).multiply(zero(operation.getQuantity()));
+        BigDecimal after = before.subtract(credit);
         customer.setBalance(after);
         operation.setCustomerBalanceImpact(before.subtract(after));
     }
 
     private void reverseCustomerBalance(StockReturnWaste operation, Customer customer) {
         if (customer != null && operation.getCustomerBalanceImpact() != null)
-            customer.setBalance(customer.getBalance().add(operation.getCustomerBalanceImpact()));
+            customer.setBalance(zero(customer.getBalance()).add(operation.getCustomerBalanceImpact()));
     }
 
     private void applyStock(StockReturnWaste operation, Customer lockedCustomer) {
@@ -333,31 +388,51 @@ public class StockReturnWasteService {
                 + (operation.getNotes() == null ? "" : " - " + operation.getNotes()));
     }
 
+    /**
+     * Locks each warehouse/stock row in key order and rejects a net
+     * deduction above the available quantity before anything is applied.
+     * A missing stock row means zero available and is not created here.
+     * {@link #changeStock} itself only applies an already-validated delta.
+     */
+    private void validateNetStockDeductions(List<StockGuard.Leg> legs) {
+        for (StockGuard.Leg leg : StockGuard.aggregate(legs)) {
+            Warehouse lockedWarehouse = warehouseRepository.findByIdForUpdate(leg.warehouseId())
+                    .orElseThrow(() -> new ResourceNotFoundException("المخزن غير موجود."));
+            WarehouseStock stock = stockRepository
+                    .findByWarehouseIdAndProductIdForUpdate(leg.warehouseId(), leg.productId())
+                    .orElse(null);
+            StockGuard.requireAvailable(
+                    leg.withWarehouseName(lockedWarehouse.getName()),
+                    stock == null ? BigDecimal.ZERO : zero(stock.getQuantity()));
+        }
+    }
+
     private void changeStock(Warehouse warehouse, Product product, BigDecimal delta) {
         if (delta.compareTo(BigDecimal.ZERO) == 0) return;
         warehouseRepository.findByIdForUpdate(warehouse.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("المخزن غير موجود."));
         WarehouseStock stock = stockRepository.findByWarehouseIdAndProductIdForUpdate(warehouse.getId(), product.getId()).orElse(null);
         if (stock == null) {
-            if (delta.compareTo(BigDecimal.ZERO) < 0) throw new InsufficientStockException(product.getId(), warehouse.getId(), delta.negate(), BigDecimal.ZERO);
             stock = new WarehouseStock();
             stock.setWarehouse(warehouse);
             stock.setProduct(product);
             stock.setQuantity(BigDecimal.ZERO);
         }
-        BigDecimal next = stock.getQuantity().add(delta);
-        if (next.compareTo(BigDecimal.ZERO) < 0) throw new InsufficientStockException(product.getId(), warehouse.getId(), delta.negate(), stock.getQuantity());
-        stock.setQuantity(next);
+        stock.setQuantity(zero(stock.getQuantity()).add(delta));
         stockRepository.save(stock);
     }
 
     private BigDecimal signedDelta(StockOperationType type, BigDecimal quantity) {
-        return type == StockOperationType.RETURN ? quantity : quantity.negate();
+        return type == StockOperationType.WASTE ? zero(quantity).negate() : zero(quantity);
+    }
+
+    private static BigDecimal zero(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
     }
 
     private BigDecimal getUnitCost(Product product) {
         BigDecimal cost = product.getCostPrice();
-        return cost == null || cost.compareTo(BigDecimal.ZERO) <= 0
+        return cost == null
                 ? (product.getPurchasePrice() == null ? BigDecimal.ZERO : product.getPurchasePrice())
                 : cost;
     }

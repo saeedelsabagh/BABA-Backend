@@ -4,7 +4,6 @@ import com.baba.Service.ProductService;
 import com.baba.dto.ProductDTO;
 import com.baba.dto.WarehouseStockDTO;
 import com.baba.enums.InvoiceType;
-import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -43,14 +42,14 @@ public class ProductController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ProductDTO createProduct(@Valid @RequestBody ProductDTO dto) {
+    public ProductDTO createProduct(@RequestBody(required = false) ProductDTO dto) {
         return productService.create(dto);
     }
 
     @PutMapping("/{productId}")
     public ProductDTO updateProduct(
             @PathVariable Long productId,
-            @Valid @RequestBody ProductDTO dto
+            @RequestBody(required = false) ProductDTO dto
     ) {
         return productService.update(productId, dto);
     }
@@ -70,7 +69,7 @@ public class ProductController {
     @GetMapping("/search")
     public List<WarehouseStockDTO> searchProductsGlobally(
             @RequestParam(required = false) String keyword,
-            @RequestParam InvoiceType invoiceType,
+            @RequestParam(required = false) InvoiceType invoiceType,
             @RequestParam(required = false) Long customerId
     ) {
         return productService.searchProductsGloballyForInvoice(
@@ -82,7 +81,7 @@ public class ProductController {
     public List<WarehouseStockDTO> searchProductsInWarehouse(
             @PathVariable Long warehouseId,
             @RequestParam(required = false) String keyword,
-            @RequestParam InvoiceType invoiceType,
+            @RequestParam(required = false) InvoiceType invoiceType,
             @RequestParam(required = false) Long customerId
     ) {
         return productService.searchProductsInWarehouseForInvoice(

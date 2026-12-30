@@ -3,7 +3,6 @@ package com.baba.Service;
 import com.baba.dto.WarehouseDTO;
 import com.baba.entity.Warehouse;
 import com.baba.exception.BusinessRuleException;
-import com.baba.exception.DuplicateResourceException;
 import com.baba.exception.ResourceNotFoundException;
 import com.baba.repository.WarehouseRepository;
 import com.baba.repository.WarehouseStockRepository;
@@ -40,35 +39,13 @@ public class WarehouseService {
     }
 
     public WarehouseDTO create(WarehouseDTO dto) {
-        if (dto == null || dto.getName() == null || dto.getName().isBlank()) {
-            throw new BusinessRuleException("Warehouse name is required");
-        }
-
-        String name = dto.getName().trim();
-        if (warehouseRepository.existsByName(name)) {
-            throw new DuplicateResourceException(
-                    "Warehouse already exists: " + name
-            );
-        }
-
-        Warehouse savedWarehouse = warehouseRepository.save(
-                convertToEntity(dto)
-        );
+        Warehouse savedWarehouse = warehouseRepository.save(convertToEntity(dto));
         return convertToDTO(savedWarehouse);
     }
 
     public WarehouseDTO update(Long warehouseId, WarehouseDTO dto) {
         Warehouse warehouse = findWarehouse(warehouseId);
         Warehouse updatedValues = convertToEntity(dto);
-
-        warehouseRepository.findByName(updatedValues.getName())
-                .filter(existing -> !existing.getId().equals(warehouseId))
-                .ifPresent(existing -> {
-                    throw new DuplicateResourceException(
-                            "Warehouse already exists: " + updatedValues.getName()
-                    );
-                });
-
         warehouse.setName(updatedValues.getName());
         warehouse.setAddress(updatedValues.getAddress());
         return convertToDTO(warehouseRepository.save(warehouse));
@@ -92,13 +69,10 @@ public class WarehouseService {
     }
 
     public Warehouse convertToEntity(WarehouseDTO dto) {
-        if (dto == null || dto.getName() == null || dto.getName().isBlank()) {
-            throw new BusinessRuleException("Warehouse name is required");
-        }
-
+        WarehouseDTO values = dto == null ? new WarehouseDTO() : dto;
         Warehouse warehouse = new Warehouse();
-        warehouse.setName(dto.getName().trim());
-        warehouse.setAddress(dto.getAddress());
+        warehouse.setName(values.getName() == null ? "" : values.getName().trim());
+        warehouse.setAddress(values.getAddress());
         return warehouse;
     }
 

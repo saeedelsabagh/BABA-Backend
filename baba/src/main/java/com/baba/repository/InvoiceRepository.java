@@ -17,13 +17,8 @@ import java.util.Optional;
 import java.time.LocalDateTime;
 
 public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
-    String DASHBOARD_SALE = "(i.direction is null or i.direction = com.baba.enums.InvoiceDirection.SALE " +
-            "or (i.direction = com.baba.enums.InvoiceDirection.PURCHASE and " +
-            "((i.customer is not null and i.invoiceNumber not like 'PUR-%') " +
-            "or i.invoiceNumber like 'RET-%' or i.invoiceNumber like 'DEMO-RETAIL%')))";
-    String DASHBOARD_PURCHASE = "(i.direction = com.baba.enums.InvoiceDirection.PURCHASE and not " +
-            "((i.customer is not null and i.invoiceNumber not like 'PUR-%') " +
-            "or i.invoiceNumber like 'RET-%' or i.invoiceNumber like 'DEMO-RETAIL%'))";
+    String DASHBOARD_SALE = "(i.direction is null or i.direction = com.baba.enums.InvoiceDirection.SALE)";
+    String DASHBOARD_PURCHASE = "(i.direction = com.baba.enums.InvoiceDirection.PURCHASE)";
     String DASHBOARD_INCLUDED_SALE = DASHBOARD_SALE + " and (i.status = com.baba.enums.InvoiceStatus.CONFIRMED " +
             "or (i.type = com.baba.enums.InvoiceType.SMALL_WHOLESALE " +
             "and i.status <> com.baba.enums.InvoiceStatus.CANCELLED))";

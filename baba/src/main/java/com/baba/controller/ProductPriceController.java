@@ -2,7 +2,6 @@ package com.baba.controller;
 
 import com.baba.Service.ProductPriceService;
 import com.baba.dto.ProductPriceDTO;
-import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -38,14 +37,14 @@ public class ProductPriceController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ProductPriceDTO createPrice(@Valid @RequestBody ProductPriceDTO dto) {
+    public ProductPriceDTO createPrice(@RequestBody(required = false) ProductPriceDTO dto) {
         return priceService.create(dto);
     }
 
     @PutMapping("/{priceId}")
     public ProductPriceDTO updatePrice(
             @PathVariable Long priceId,
-            @Valid @RequestBody ProductPriceDTO dto
+            @RequestBody(required = false) ProductPriceDTO dto
     ) {
         return priceService.update(priceId, dto);
     }

@@ -63,7 +63,6 @@ public class ProductService {
     @Transactional
     public ProductDTO create(ProductDTO dto) {
         Product product = convertToEntity(dto);
-        rejectDuplicateName(product.getName(), null);
         return convertToDTO(productRepository.save(product));
     }
 
@@ -82,7 +81,7 @@ public class ProductService {
     public ProductDTO update(Long productId, ProductDTO dto) {
         Product product = findProduct(productId);
         Product updatedValues = convertToEntity(dto);
-        rejectDuplicateName(updatedValues.getName(), productId);
+        rejectDuplicateNameInProductWarehouses(updatedValues.getName(), productId);
         product.setName(updatedValues.getName());
         product.setCode(updatedValues.getCode());
         product.setDescription(updatedValues.getDescription());
@@ -131,9 +130,11 @@ public class ProductService {
             Long customerId
     ) {
         Customer customer = getCustomerForInvoicePricing(invoiceType, customerId);
-        CustomerCategory category = CustomerCategory.valueOf(invoiceType.name());
-        boolean useCustomerPrices = category == CustomerCategory.BIG_WHOLESALE
-                && customer.hasFixedPrices();
+        CustomerCategory category = invoiceType == null
+                ? (customer == null || customer.getCategory() == null
+                        ? CustomerCategory.SMALL_WHOLESALE : customer.getCategory())
+                : CustomerCategory.valueOf(invoiceType.name());
+        boolean useCustomerPrices = customer != null && customer.hasFixedPrices();
         String normalizedKeyword = normalizeKeyword(keyword);
         return warehouseStockRepository
                 .searchAvailableAcrossWarehouses(normalizedKeyword)
@@ -151,7 +152,7 @@ public class ProductService {
             Long customerId
     ) {
         if (warehouseId == null) {
-            throw new BusinessRuleException("Warehouse ID is required");
+            return searchProductsGlobally(keyword, customerId);
         }
 
         if (!warehouseRepository.existsById(warehouseId)) {
@@ -180,7 +181,7 @@ public class ProductService {
             Long customerId
     ) {
         if (warehouseId == null) {
-            throw new BusinessRuleException("Warehouse ID is required");
+            return searchProductsGloballyForInvoice(keyword, invoiceType, customerId);
         }
         if (!warehouseRepository.existsById(warehouseId)) {
             throw new ResourceNotFoundException(
@@ -189,9 +190,11 @@ public class ProductService {
         }
 
         Customer customer = getCustomerForInvoicePricing(invoiceType, customerId);
-        CustomerCategory category = CustomerCategory.valueOf(invoiceType.name());
-        boolean useCustomerPrices = category == CustomerCategory.BIG_WHOLESALE
-                && customer.hasFixedPrices();
+        CustomerCategory category = invoiceType == null
+                ? (customer == null || customer.getCategory() == null
+                        ? CustomerCategory.SMALL_WHOLESALE : customer.getCategory())
+                : CustomerCategory.valueOf(invoiceType.name());
+        boolean useCustomerPrices = customer != null && customer.hasFixedPrices();
         String normalizedKeyword = normalizeKeyword(keyword);
         return warehouseStockRepository
                 .searchAvailableInWarehouse(warehouseId, normalizedKeyword)
@@ -204,13 +207,7 @@ public class ProductService {
     }
 
     public BigDecimal getApplicablePrice(Customer customer, Product product) {
-        if (customer == null) {
-            throw new BusinessRuleException(
-                    "Customer is required for customer-specific pricing"
-            );
-        }
-
-        return getApplicablePrice(customer.getCategory(), customer, product);
+        return getApplicablePrice(customer == null ? null : customer.getCategory(), customer, product);
     }
 
     public BigDecimal getApplicablePrice(
@@ -222,9 +219,7 @@ public class ProductService {
                 category,
                 customer,
                 product,
-                category == CustomerCategory.BIG_WHOLESALE
-                        && customer != null
-                        && customer.hasFixedPrices()
+                customer != null && customer.hasFixedPrices()
         );
     }
 
@@ -234,104 +229,51 @@ public class ProductService {
             Product product,
             boolean useCustomerPrices
     ) {
-        if (category == null) {
-            throw new BusinessRuleException(
-                    "Customer category is required to determine price"
-            );
-        }
-
         if (product == null || product.getId() == null) {
-            throw new BusinessRuleException(
-                    "A saved product is required to determine price"
-            );
+            return product == null || product.getWholesalePrice() == null
+                    ? BigDecimal.ZERO : product.getWholesalePrice();
         }
-
-        BigDecimal price = switch (category) {
-            case BIG_WHOLESALE -> {
-                if (customer == null || customer.getId() == null
-                        || customer.getCategory() != CustomerCategory.BIG_WHOLESALE) {
-                    throw new BusinessRuleException(
-                            "A big customer is required for individual pricing"
-                    );
-                }
-
-                if (useCustomerPrices) {
-                    var individualPrice = customerPriceRepository
-                            .findByCustomerIdAndProductId(customer.getId(), product.getId())
-                            .map(CustomerPrice::getPrice);
-                    if (individualPrice.isPresent()) {
-                        yield individualPrice.get();
-                    }
-                }
-                yield productPriceRepository
-                        .findByProductIdAndCategory(product.getId(), PriceCategory.MEDIUM_WHOLESALE)
-                        .map(ProductPrice::getPrice)
-                        .orElse(product.getWholesalePrice());
+        CustomerCategory effectiveCategory = category == null
+                ? (customer == null || customer.getCategory() == null
+                        ? CustomerCategory.SMALL_WHOLESALE : customer.getCategory())
+                : category;
+        if (useCustomerPrices && customer != null && customer.getId() != null) {
+            var individualPrice = customerPriceRepository
+                    .findByCustomerIdAndProductId(customer.getId(), product.getId())
+                    .map(CustomerPrice::getPrice);
+            if (individualPrice.isPresent()) {
+                return individualPrice.get() == null ? BigDecimal.ZERO : individualPrice.get();
             }
-
-            case MEDIUM_WHOLESALE -> productPriceRepository
-                    .findByProductIdAndCategory(
-                            product.getId(),
-                            PriceCategory.MEDIUM_WHOLESALE
-                    )
-                    .map(ProductPrice::getPrice)
-                    .orElseThrow(() -> new BusinessRuleException(
-                            "No medium wholesale price configured for this product"
-                    ));
-
-            case SMALL_WHOLESALE -> productPriceRepository
-                    .findByProductIdAndCategory(
-                            product.getId(),
-                            PriceCategory.SMALL_WHOLESALE
-                    )
-                    .map(ProductPrice::getPrice)
-                    .orElseThrow(() -> new BusinessRuleException(
-                            "No small wholesale price configured for this product"
-                    ));
-        };
-
-        if (price == null || price.signum() < 0) {
-            throw new BusinessRuleException(
-                    "The configured product price is invalid"
-            );
         }
-
-        return price;
+        PriceCategory priceCategory = effectiveCategory == CustomerCategory.SMALL_WHOLESALE
+                ? PriceCategory.SMALL_WHOLESALE : PriceCategory.MEDIUM_WHOLESALE;
+        BigDecimal price = productPriceRepository
+                .findByProductIdAndCategory(product.getId(), priceCategory)
+                .map(ProductPrice::getPrice)
+                .orElse(product.getWholesalePrice());
+        return price == null ? BigDecimal.ZERO : price;
     }
 
     public BigDecimal getPurchasePriceForCustomer(Customer customer, Product product) {
-        BigDecimal price = customerPriceRepository.findByCustomerIdAndProductId(customer.getId(), product.getId())
-                .map(CustomerPrice::getPrice)
-                .orElse(product.getPurchasePrice());
-        if (price == null || price.signum() < 0) {
-            throw new BusinessRuleException(
-                    "No purchase price configured for this product"
-            );
-        }
-        return price;
+        if (product == null) return BigDecimal.ZERO;
+        BigDecimal price = customer == null || customer.getId() == null || product.getId() == null
+                ? product.getPurchasePrice()
+                : customerPriceRepository.findByCustomerIdAndProductId(customer.getId(), product.getId())
+                        .map(CustomerPrice::getPrice)
+                        .orElse(product.getPurchasePrice());
+        return price == null ? BigDecimal.ZERO : price;
     }
 
     public Product convertToEntity(ProductDTO dto) {
-        if (dto == null || dto.getName() == null || dto.getName().isBlank()) {
-            throw new BusinessRuleException(
-                    "Product name is required"
-            );
-        }
-        if ((dto.getPurchasePrice() != null && dto.getPurchasePrice().signum() < 0)
-                || (dto.getWholesalePrice() != null && dto.getWholesalePrice().signum() < 0)) {
-            throw new BusinessRuleException("Product prices cannot be negative");
-        }
-
+        ProductDTO values = dto == null ? new ProductDTO() : dto;
         Product product = new Product();
-        product.setName(dto.getName().strip().replaceAll("(?U)\\s+", " "));
-        product.setCode(dto.getCode() == null ? null : dto.getCode().trim());
-        product.setDescription(dto.getDescription());
-        product.setUnit(dto.getUnit() == null || dto.getUnit().isBlank()
-                ? "قطعة"
-                : dto.getUnit().trim());
-        product.setCostPrice(dto.getPurchasePrice() == null ? BigDecimal.ZERO : dto.getPurchasePrice());
-        product.setPurchasePrice(dto.getPurchasePrice());
-        product.setWholesalePrice(dto.getWholesalePrice());
+        product.setName(normalizeProductName(values.getName()));
+        product.setCode(values.getCode() == null ? null : values.getCode().trim());
+        product.setDescription(values.getDescription());
+        product.setUnit(values.getUnit() == null ? "قطعة" : values.getUnit().trim());
+        product.setCostPrice(values.getPurchasePrice() == null ? BigDecimal.ZERO : values.getPurchasePrice());
+        product.setPurchasePrice(values.getPurchasePrice());
+        product.setWholesalePrice(values.getWholesalePrice());
         return product;
     }
 
@@ -353,48 +295,19 @@ public class ProductService {
 
     private Customer getVisibleCustomer(Long customerId) {
         if (customerId == null) {
-            throw new BusinessRuleException("Customer ID is required");
+            return null;
         }
-
-        Customer customer = customerRepository.findById(customerId)
+        return customerRepository.findById(customerId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Customer not found: " + customerId
                 ));
-
-        if (!customer.isVisible()) {
-            throw new BusinessRuleException(
-                    "Hidden customer cannot be used for product pricing"
-            );
-        }
-
-        return customer;
     }
 
     private Customer getCustomerForInvoicePricing(
             InvoiceType invoiceType,
             Long customerId
     ) {
-        if (invoiceType == null) {
-            throw new BusinessRuleException("Invoice type is required for product pricing");
-        }
-
-        CustomerCategory category = CustomerCategory.valueOf(invoiceType.name());
-        if (category == CustomerCategory.SMALL_WHOLESALE) {
-            if (customerId != null) {
-                throw new BusinessRuleException(
-                        "Retail invoices do not use a customer record"
-                );
-            }
-            return null;
-        }
-
-        Customer customer = getVisibleCustomer(customerId);
-        if (customer.getCategory() != category) {
-            throw new BusinessRuleException(
-                    "Invoice type does not match the customer's category"
-            );
-        }
-        return customer;
+        return getVisibleCustomer(customerId);
     }
 
     private WarehouseStockDTO convertStockToDTO(
@@ -428,19 +341,31 @@ public class ProductService {
                 ));
     }
 
-    private void rejectDuplicateName(String name, Long currentId) {
-        // Duplicate only on a 100% name match: trim and collapse repeated
-        // spaces, but keep every letter and digit (and where spaces fall),
-        // so names differing in any number are different products.
+    /**
+     * The only name restriction: a product name may not be repeated inside
+     * one warehouse. The same exact name in another warehouse is allowed.
+     */
+    public void rejectDuplicateNameInWarehouse(String name, Long warehouseId, Long currentProductId) {
+        if (warehouseId == null) return;
         String normalizedName = normalizeProductName(name);
-        if (productRepository.findAll().stream()
-                .anyMatch(product -> normalizeProductName(product.getName()).equals(normalizedName)
-                        && !product.getId().equals(currentId))) {
-            throw new DuplicateResourceException("Another product already uses this name");
+        boolean duplicate = warehouseStockRepository.findByWarehouseId(warehouseId).stream()
+                .anyMatch(stock -> stock.getProduct() != null
+                        && !java.util.Objects.equals(stock.getProduct().getId(), currentProductId)
+                        && normalizeProductName(stock.getProduct().getName()).equals(normalizedName));
+        if (duplicate) {
+            throw new DuplicateResourceException("الصنف موجود بالفعل في هذا المخزن");
         }
     }
 
-    private String normalizeProductName(String name) {
+    private void rejectDuplicateNameInProductWarehouses(String name, Long productId) {
+        warehouseStockRepository.findByProductId(productId).stream()
+                .map(stock -> stock.getWarehouse() == null ? null : stock.getWarehouse().getId())
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .forEach(warehouseId -> rejectDuplicateNameInWarehouse(name, warehouseId, productId));
+    }
+
+    public static String normalizeProductName(String name) {
         return name == null ? "" : name.strip().replaceAll("(?U)\\s+", " ");
     }
 }

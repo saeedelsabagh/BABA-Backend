@@ -118,6 +118,8 @@ public class CustomerService {
         customer.setInstaPayAddress(updatedValues.getInstaPayAddress());
         customer.setOtherWalletName(updatedValues.getOtherWalletName());
         customer.setOtherWalletNumber(updatedValues.getOtherWalletNumber());
+        if (dto != null && dto.getBalance() != null) customer.setBalance(dto.getBalance());
+        if (dto != null && dto.getVisible() != null) customer.setVisible(dto.getVisible());
 
         return convertToDTO(customerRepository.save(customer));
     }
@@ -135,39 +137,30 @@ public class CustomerService {
     }
 
     public Customer convertToEntity(CustomerDTO dto) {
-        if (dto == null || dto.getName() == null || dto.getName().isBlank()) {
-            throw new BusinessRuleException("Customer name is required");
-        }
-
-        if (dto.getCategory() == null) {
-            throw new BusinessRuleException("Customer category is required");
-        }
-
-        if(Boolean.TRUE.equals(dto.getAdminOnly()) && !com.baba.security.CustomerPrivacyAccess.isAdmin())throw new org.springframework.security.access.AccessDeniedException("خيار العميل الخاص متاح للأدمن فقط.");
+        CustomerDTO values = dto == null ? new CustomerDTO() : dto;
+        if (Boolean.TRUE.equals(values.getAdminOnly()) && !com.baba.security.CustomerPrivacyAccess.isAdmin())
+            throw new org.springframework.security.access.AccessDeniedException("خيار العميل الخاص متاح للأدمن فقط.");
         Customer customer = new Customer();
-        customer.setAdminOnly(Boolean.TRUE.equals(dto.getAdminOnly()));
-        customer.setName(dto.getName().trim());
-        customer.setPhone(dto.getPhone());
-        customer.setAddress(dto.getAddress());
-        customer.setCategory(dto.getCategory());
-        customer.setHasFixedPrices(
-                dto.getCategory() == CustomerCategory.BIG_WHOLESALE
-                        && (dto.getHasFixedPrices() == null || dto.getHasFixedPrices())
-        );
-        customer.setBankName(trimToNull(dto.getBankName()));
-        customer.setBankAccountNumber(trimToNull(dto.getBankAccountNumber()));
-        customer.setVodafoneCashNumber(trimToNull(dto.getVodafoneCashNumber()));
-        customer.setOrangeCashNumber(trimToNull(dto.getOrangeCashNumber()));
-        customer.setEtisalatCashNumber(trimToNull(dto.getEtisalatCashNumber()));
-        customer.setWePayNumber(trimToNull(dto.getWePayNumber()));
-        customer.setInstaPayAddress(trimToNull(dto.getInstaPayAddress()));
-        customer.setOtherWalletName(trimToNull(dto.getOtherWalletName()));
-        customer.setOtherWalletNumber(trimToNull(dto.getOtherWalletNumber()));
-
-        // Balance and visibility are controlled by the backend.
-        customer.setBalance(BigDecimal.ZERO);
-        customer.setVisible(true);
-
+        customer.setAdminOnly(Boolean.TRUE.equals(values.getAdminOnly()));
+        customer.setName(values.getName() == null ? "" : values.getName().trim());
+        customer.setPhone(values.getPhone());
+        customer.setAddress(values.getAddress());
+        customer.setCategory(values.getCategory() == null
+                ? CustomerCategory.SMALL_WHOLESALE : values.getCategory());
+        customer.setHasFixedPrices(values.getHasFixedPrices() == null
+                ? customer.getCategory() == CustomerCategory.BIG_WHOLESALE
+                : values.getHasFixedPrices());
+        customer.setBankName(trimToNull(values.getBankName()));
+        customer.setBankAccountNumber(trimToNull(values.getBankAccountNumber()));
+        customer.setVodafoneCashNumber(trimToNull(values.getVodafoneCashNumber()));
+        customer.setOrangeCashNumber(trimToNull(values.getOrangeCashNumber()));
+        customer.setEtisalatCashNumber(trimToNull(values.getEtisalatCashNumber()));
+        customer.setWePayNumber(trimToNull(values.getWePayNumber()));
+        customer.setInstaPayAddress(trimToNull(values.getInstaPayAddress()));
+        customer.setOtherWalletName(trimToNull(values.getOtherWalletName()));
+        customer.setOtherWalletNumber(trimToNull(values.getOtherWalletNumber()));
+        customer.setBalance(values.getBalance() == null ? BigDecimal.ZERO : values.getBalance());
+        customer.setVisible(values.getVisible() == null || values.getVisible());
         return customer;
     }
 

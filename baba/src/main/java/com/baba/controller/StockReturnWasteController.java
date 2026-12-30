@@ -21,17 +21,17 @@ public class StockReturnWasteController {
 
     @GetMapping("/sale-items")
     public List<ReturnableInvoiceItemDTO> getReturnableItems(
-            @RequestParam LocalDate date,
+            @RequestParam(required = false) LocalDate date,
             @RequestParam(required = false) Long customerId,
             @RequestParam(required = false) InvoiceType invoiceType
     ) { return service.getReturnableInvoiceItems(date, customerId, invoiceType); }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public StockReturnWasteDTO create(@RequestBody StockReturnWasteDTO dto) { return service.create(dto); }
+    public StockReturnWasteDTO create(@RequestBody(required = false) StockReturnWasteDTO dto) { return service.create(dto); }
 
     @PutMapping("/{id}")
-    public StockReturnWasteDTO update(@PathVariable Long id, @RequestBody StockReturnWasteDTO dto) { return service.update(id, dto); }
+    public StockReturnWasteDTO update(@PathVariable Long id, @RequestBody(required = false) StockReturnWasteDTO dto) { return service.update(id, dto); }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)

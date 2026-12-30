@@ -1,6 +1,5 @@
 package com.baba.entity;
 
-import jakarta.validation.constraints.DecimalMin;
 
 import java.math.BigDecimal;
 
@@ -26,14 +25,13 @@ public class ExternalManufacturingReturn {
     @JoinColumn(name = "warehouse_id", nullable = false)
     private Warehouse warehouse;
 
-    @DecimalMin(value = "0", inclusive = false)
-    @Column(nullable = false, precision = 12, scale = 3)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal quantity = BigDecimal.ZERO;
 
-    @Column(nullable = false)
+    @Column
     private LocalDate returnDate = LocalDate.now();
 
-    @Column(length = 1000)
+    @Column(columnDefinition = "TEXT")
     private String notes;
 
     public Long getId() { return id; }

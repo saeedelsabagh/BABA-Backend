@@ -4,7 +4,6 @@ import com.baba.dto.CustomerPriceDTO;
 import com.baba.entity.Customer;
 import com.baba.entity.CustomerPrice;
 import com.baba.entity.Product;
-import com.baba.enums.CustomerCategory;
 import com.baba.exception.BusinessRuleException;
 import com.baba.exception.DuplicateResourceException;
 import com.baba.exception.ResourceNotFoundException;
@@ -84,32 +83,21 @@ public class CustomerPriceService {
     }
 
     public CustomerPrice convertToEntity(CustomerPriceDTO dto) {
-        if (dto == null || dto.getCustomerId() == null || dto.getProductId() == null
-                || dto.getPrice() == null || dto.getPrice().signum() < 0) {
-            throw new BusinessRuleException(
-                    "Customer, product, and a non-negative price are required"
-            );
+        if (dto == null || dto.getCustomerId() == null || dto.getProductId() == null) {
+            throw new BusinessRuleException("Customer and product are required");
         }
-
         Customer customer = customerRepository.findById(dto.getCustomerId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Customer not found: " + dto.getCustomerId()
                 ));
-        if (customer.getCategory() != CustomerCategory.BIG_WHOLESALE) {
-            throw new BusinessRuleException(
-                    "Fixed prices are only available for big wholesale customers"
-            );
-        }
-
         Product product = productRepository.findById(dto.getProductId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Product not found: " + dto.getProductId()
                 ));
-
         CustomerPrice price = new CustomerPrice();
         price.setCustomer(customer);
         price.setProduct(product);
-        price.setPrice(dto.getPrice());
+        price.setPrice(dto.getPrice() == null ? java.math.BigDecimal.ZERO : dto.getPrice());
         return price;
     }
 

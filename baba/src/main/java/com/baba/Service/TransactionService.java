@@ -185,32 +185,22 @@ public class TransactionService {
         if (customerId == null) {
             throw new BusinessRuleException("Customer ID is required");
         }
+        if (request == null) request = new TransactionDTO();
         request.setCustomerId(customerId);
         return saveTransaction(request, receipt);
     }
 
     @Transactional
     public TransactionDTO createRetailTransaction(Long invoiceId, TransactionDTO request) {
-        if (invoiceId == null || request == null) {
-            throw new BusinessRuleException("Invoice and payment data are required");
+        if (invoiceId == null) {
+            throw new BusinessRuleException("Invoice ID is required");
         }
-        Invoice invoice = invoiceRepository.findById(invoiceId)
+        invoiceRepository.findById(invoiceId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Invoice not found with id: " + invoiceId
                 ));
-        if (invoice.getDirection() != InvoiceDirection.SALE
-                || invoice.getType() != com.baba.enums.InvoiceType.SMALL_WHOLESALE
-                || invoice.getCustomer() != null) {
-            throw new BusinessRuleException(
-                    "Anonymous payments can only be attached to retail invoices"
-            );
-        }
-        if (request.getType() != TransactionType.INCOME) {
-            throw new BusinessRuleException(
-                    "Retail invoice payments must be recorded as income"
-            );
-        }
-        request.setCustomerId(null);
+        if (request == null) request = new TransactionDTO();
+        if (request.getType() == null) request.setType(TransactionType.INCOME);
         request.setInvoiceId(invoiceId);
         return saveTransaction(request, null);
     }
@@ -221,9 +211,7 @@ public class TransactionService {
             TransactionDTO request,
             MultipartFile receipt
     ) {
-        if (request == null) {
-            throw new BusinessRuleException("Transaction data is required");
-        }
+        if (request == null) request = new TransactionDTO();
         return updateTransaction(transactionId, null, request, receipt);
     }
 
@@ -234,9 +222,10 @@ public class TransactionService {
             TransactionDTO request,
             MultipartFile receipt
     ) {
-        if (customerId == null || request == null) {
-            throw new BusinessRuleException("Customer and transaction data are required");
+        if (customerId == null) {
+            throw new BusinessRuleException("Customer ID is required");
         }
+        if (request == null) request = new TransactionDTO();
         request.setCustomerId(customerId);
         return updateTransaction(transactionId, customerId, request, receipt);
     }
@@ -330,14 +319,8 @@ public class TransactionService {
     }
 
     private TransactionDTO saveTransaction(TransactionDTO request, MultipartFile receipt) {
-        if (request == null) {
-            throw new BusinessRuleException("Transaction data is required");
-        }
+        if (request == null) request = new TransactionDTO();
         Transaction transaction = convertToEntity(request);
-        if (request.getPaymentMethod() == PaymentMethod.OTHER
-                && transaction.getPaymentMethodDetails() == null) {
-            throw new BusinessRuleException("Enter the name of the electronic wallet");
-        }
 
         if (request.getCustomerId() != null) {
             Customer customer = lockCustomers(request.getCustomerId()).get(request.getCustomerId());
@@ -345,9 +328,10 @@ public class TransactionService {
         }
 
         if (request.getInvoiceId() != null) {
-            Invoice invoice = invoiceRepository.findById(request.getInvoiceId())
+            Long invoiceId = request.getInvoiceId();
+            Invoice invoice = invoiceRepository.findById(invoiceId)
                     .orElseThrow(() -> new ResourceNotFoundException(
-                            "Invoice not found with id: " + request.getInvoiceId()
+                            "Invoice not found with id: " + invoiceId
                     ));
             transaction.setInvoice(invoice);
         }
@@ -384,11 +368,13 @@ public class TransactionService {
                     "Transaction not found for customer: " + requiredCustomerId
             );
         }
-        if (request.getPaymentMethod() == PaymentMethod.OTHER
-                && (request.getPaymentMethodDetails() == null
-                || request.getPaymentMethodDetails().isBlank())) {
-            throw new BusinessRuleException("Enter the name of the electronic wallet");
-        }
+        if (request.getType() == null) request.setType(existing.getType());
+        if (request.getPaymentMethod() == null) request.setPaymentMethod(existing.getPaymentMethod());
+        if (request.getAmount() == null) request.setAmount(existing.getAmount());
+        if (request.getCustomerId() == null && requiredCustomerId == null
+                && existing.getCustomer() != null) request.setCustomerId(existing.getCustomer().getId());
+        if (request.getInvoiceId() == null && existing.getInvoice() != null)
+            request.setInvoiceId(existing.getInvoice().getId());
 
         Long oldCustomerId = existing.getCustomer() == null ? null : existing.getCustomer().getId();
         Map<Long, Customer> lockedCustomers = lockCustomers(oldCustomerId, request.getCustomerId());
@@ -450,23 +436,7 @@ public class TransactionService {
     }
 
     private void validateAccountingType(TransactionType type, Customer customer, Invoice invoice) {
-        if (type == null) throw new BusinessRuleException("Transaction type is required");
-        if (type != TransactionType.INCOME && type != TransactionType.EXPENSE && customer == null) {
-            throw new BusinessRuleException("Choose a customer or supplier for this transaction type");
-        }
-        if (invoice == null) return;
-        if (customer != null && invoice.getCustomer() != null
-                && !customer.getId().equals(invoice.getCustomer().getId())) {
-            throw new BusinessRuleException("Transaction customer does not match the invoice");
-        }
-        boolean supplierType = type == TransactionType.SUPPLIER_PAYMENT
-                || type == TransactionType.SUPPLIER_REFUND || type == TransactionType.SUPPLIER_ADVANCE;
-        boolean customerType = type == TransactionType.CUSTOMER_PAYMENT
-                || type == TransactionType.CUSTOMER_REFUND || type == TransactionType.CUSTOMER_ADVANCE;
-        if ((invoice.getDirection() == InvoiceDirection.PURCHASE && customerType)
-                || (invoice.getDirection() == InvoiceDirection.SALE && supplierType)) {
-            throw new BusinessRuleException("Transaction type does not match the invoice direction");
-        }
+        // Any type/customer/invoice combination is accepted.
     }
 
     private void applyCustomerBalance(Transaction transaction, Customer customer) {
@@ -475,11 +445,12 @@ public class TransactionService {
             return;
         }
 
-        BigDecimal previousBalance = customer.getBalance();
-        BigDecimal change = transaction.getType().isIncoming()
-                ? transaction.getAmount().negate()
-                : transaction.getAmount();
-        BigDecimal updatedBalance = previousBalance.add(change).max(BigDecimal.ZERO);
+        BigDecimal previousBalance = customer.getBalance() == null ? BigDecimal.ZERO : customer.getBalance();
+        BigDecimal amount = transaction.getAmount() == null ? BigDecimal.ZERO : transaction.getAmount();
+        BigDecimal change = transaction.getType() != null && transaction.getType().isIncoming()
+                ? amount.negate()
+                : amount;
+        BigDecimal updatedBalance = previousBalance.add(change);
         customer.setBalance(updatedBalance);
         transaction.setCustomerBalanceImpact(updatedBalance.subtract(previousBalance));
     }
@@ -488,12 +459,12 @@ public class TransactionService {
         if (transaction.getCustomer() == null) return;
         BigDecimal impact = transaction.getCustomerBalanceImpact();
         if (impact == null) {
-            throw new BusinessRuleException(
-                    "This older transaction has no saved customer-balance impact; "
-                            + "review it before editing or deleting it"
-            );
+            BigDecimal amount = transaction.getAmount() == null ? BigDecimal.ZERO : transaction.getAmount();
+            impact = transaction.getType() != null && transaction.getType().isIncoming()
+                    ? amount.negate() : amount;
         }
-        customer.setBalance(customer.getBalance().subtract(impact));
+        BigDecimal balance = customer.getBalance() == null ? BigDecimal.ZERO : customer.getBalance();
+        customer.setBalance(balance.subtract(impact));
     }
 
     private Transaction findTransaction(Long transactionId) {
@@ -612,27 +583,18 @@ public class TransactionService {
     }
 
     private Transaction convertToEntity(TransactionDTO request) {
-        if (request == null || request.getType() == null
-                || request.getPaymentMethod() == null || request.getAmount() == null
-                || request.getAmount().signum() <= 0) {
-            throw new BusinessRuleException(
-                    "Transaction type, payment method, and a positive amount are required"
-            );
-        }
-        if (request.getType() != TransactionType.INCOME && request.getType() != TransactionType.EXPENSE) {
-            throw new BusinessRuleException("استخدم استلمنا منه أو دفعنا له فقط.");
-        }
+        TransactionDTO values = request == null ? new TransactionDTO() : request;
         Transaction transaction = new Transaction();
-        transaction.setType(request.getType());
-        transaction.setPaymentMethod(request.getPaymentMethod());
-        transaction.setPaymentMethodDetails(request.getPaymentMethod() == PaymentMethod.OTHER
-                ? trimToNull(request.getPaymentMethodDetails()) : null);
-        transaction.setAmount(request.getAmount());
-        transaction.setCreatedAt(request.getCreatedAt() == null
+        transaction.setType(values.getType() == null ? TransactionType.INCOME : values.getType());
+        transaction.setPaymentMethod(values.getPaymentMethod() == null
+                ? PaymentMethod.CASH : values.getPaymentMethod());
+        transaction.setPaymentMethodDetails(trimToNull(values.getPaymentMethodDetails()));
+        transaction.setAmount(values.getAmount() == null ? BigDecimal.ZERO : values.getAmount());
+        transaction.setCreatedAt(values.getCreatedAt() == null
                 ? LocalDateTime.now()
-                : request.getCreatedAt());
-        transaction.setReference(trimToNull(request.getReference()));
-        transaction.setNotes(trimToNull(request.getNotes()));
+                : values.getCreatedAt());
+        transaction.setReference(trimToNull(values.getReference()));
+        transaction.setNotes(trimToNull(values.getNotes()));
         return transaction;
     }
 

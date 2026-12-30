@@ -1,6 +1,5 @@
 package com.baba.entity;
 
-import jakarta.validation.constraints.DecimalMin;
 
 import java.math.BigDecimal;
 
@@ -17,10 +16,10 @@ public class ExternalManufacturingOrder {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 32)
+    @Column(nullable = false, unique = true, length = 255)
     private String orderNumber;
 
-    @Column(nullable = false, length = 160)
+    @Column(columnDefinition = "TEXT")
     private String manufacturer;
 
     @ManyToOne(optional = false)
@@ -31,20 +30,19 @@ public class ExternalManufacturingOrder {
     @JoinColumn(name = "receiving_warehouse_id", nullable = false)
     private Warehouse receivingWarehouse;
 
-    @Column(nullable = false)
+    @Column
     private LocalDate orderDate = LocalDate.now();
 
     private LocalDate expectedDeliveryDate;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 24)
+    @Column(columnDefinition = "TEXT")
     private ExternalManufacturingStatus status = ExternalManufacturingStatus.IN_PROGRESS;
 
-    @DecimalMin("0")
-    @Column(nullable = false, precision = 12, scale = 3)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal wastageQuantity = BigDecimal.ZERO;
 
-    @Column(length = 1000)
+    @Column(columnDefinition = "TEXT")
     private String notes;
 
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)

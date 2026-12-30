@@ -1,8 +1,6 @@
 package com.baba.entity;
 
 import jakarta.persistence.*;
-import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
 
@@ -26,33 +24,25 @@ public class InvoiceItem {
     @Column(nullable = false)
     private String productName;
 
-    @DecimalMin(value = "0", inclusive = false)
-    @Column(nullable = false, precision = 12, scale = 3)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal quantity = BigDecimal.ZERO;
 
-    @NotNull
-    @DecimalMin("0.0")
-    @Column(nullable = false, precision = 12, scale = 2)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal unitPrice;
 
-    @NotNull
-    @DecimalMin("0.0")
-    @Column(nullable = false, precision = 12, scale = 2)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal discount = BigDecimal.ZERO;
 
-    @NotNull
-    @DecimalMin("0.0")
-    @Column(nullable = false, precision = 12, scale = 2)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal lineTotal;
 
-    @Column(length = 1000)
+    @Column(columnDefinition = "TEXT")
     private String notes;
 
     @Column(nullable = false, columnDefinition = "boolean default true")
     private boolean active = true;
 
-    @DecimalMin("0")
-    @Column(nullable = false, columnDefinition = "decimal(12,3) default 0")
+    @Column(nullable = false, columnDefinition = "decimal(30,10) default 0")
     private BigDecimal returnedQuantity = BigDecimal.ZERO;
 
     public InvoiceItem() {}

@@ -1,10 +1,8 @@
 package com.baba.dto;
 
-import jakarta.validation.constraints.DecimalMin;
 
 import java.math.BigDecimal;
 
-import jakarta.validation.constraints.Size;
 
 public class ExternalManufacturingLineDTO {
     private Long id;
@@ -13,16 +11,11 @@ public class ExternalManufacturingLineDTO {
     private String unit;
     private Long warehouseId;
     private String warehouseName;
-    @DecimalMin(value = "0", inclusive = false)
     private BigDecimal quantity;
-    @DecimalMin(value = "0", inclusive = false)
     private BigDecimal expectedQuantity;
-    @DecimalMin("0")
     private BigDecimal receivedQuantity;
-    @DecimalMin("0")
     private BigDecimal remainingQuantity;
     private String date;
-    @Size(max = 1000, message = "Notes must not exceed 1000 characters")
     private String notes;
 
     public Long getId() { return id; }

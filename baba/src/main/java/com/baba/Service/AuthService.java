@@ -21,7 +21,7 @@ public class AuthService {
   com.baba.security.PasswordPolicy.validate(req.password());String email=normalize(req.email());
   var code=codes.requireActive(req.code());
   if(users.existsByEmail(email))throw new DuplicateResourceException("Email already exists");
-  var user=users.saveAndFlush(new User(req.name().trim(),email,passwords.encode(req.password()),Role.EMPLOYEE));
+  var user=users.saveAndFlush(new User(req.name()==null?"":req.name().trim(),email,passwords.encode(req.password()),Role.EMPLOYEE));
   code.recordUse();return response(user);
  }
  @Transactional(readOnly=true) public AuthResponse login(LoginRequest req){

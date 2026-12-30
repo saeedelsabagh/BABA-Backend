@@ -13,6 +13,7 @@ import com.baba.entity.WarehouseStock;
 import com.baba.enums.ExternalManufacturingStatus;
 import com.baba.enums.MovementType;
 import com.baba.exception.BusinessRuleException;
+import com.baba.exception.InsufficientStockException;
 import com.baba.repository.InventoryMovementRepository;
 import com.baba.repository.WarehouseStockRepository;
 import jakarta.persistence.EntityManager;
@@ -62,7 +63,7 @@ class ManufacturingCancellationTests {
     }
 
     @Test
-    void insufficientFinishedStockRejectsCancellationWithoutPartialChanges() {
+    void cancellationIsRejectedWhenFinishedStockWasAlreadyUsed() {
         Fixture fixture = create(ExternalManufacturingStatus.IN_PROGRESS);
         InventoryMovementDTO used = new InventoryMovementDTO();
         used.setWarehouseId(fixture.warehouseId());
@@ -71,9 +72,11 @@ class ManufacturingCancellationTests {
         used.setQuantity(BigDecimal.valueOf(1));
         movements.create(used);
         int before = movementRepository.findByWarehouseId(fixture.warehouseId()).size();
-        BusinessRuleException error = assertThrows(BusinessRuleException.class,
+        // Cancelling would deduct the 2 received products while only 1
+        // remains, so it is rejected and nothing changes.
+        InsufficientStockException error = assertThrows(InsufficientStockException.class,
                 () -> manufacturing.updateStatus(fixture.orderId(), ExternalManufacturingStatus.CANCELLED));
-        assertTrue(error.getMessage().contains("كمية المنتج النهائي"));
+        assertTrue(error.getMessage().startsWith("الكمية المطلوبة أكبر من المتاحة في المخزن"));
         assertEquals(ExternalManufacturingStatus.IN_PROGRESS, manufacturing.getById(fixture.orderId()).getStatus());
         assertEquals(0, BigDecimal.valueOf(7).compareTo(quantity(fixture.rawStockId())));
         assertEquals(0, BigDecimal.valueOf(1).compareTo(quantity(fixture.outputStockId())));

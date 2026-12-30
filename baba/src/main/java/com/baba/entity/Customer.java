@@ -3,7 +3,6 @@ package com.baba.entity;
 
 import com.baba.enums.CustomerCategory;
 import jakarta.persistence.*;
-import jakarta.validation.constraints.NotBlank;
 
 import java.math.BigDecimal;
 
@@ -21,48 +20,49 @@ public class Customer {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @NotBlank
-    @Column(nullable = false)
+    @Column(columnDefinition = "TEXT")
     private String name;
 
+    @Column(columnDefinition = "TEXT")
     private String phone;
+    @Column(columnDefinition = "TEXT")
     private String address;
 
-    @Column(length = 100)
+    @Column(columnDefinition = "TEXT")
     private String bankName;
 
-    @Column(length = 100)
+    @Column(columnDefinition = "TEXT")
     private String bankAccountNumber;
 
-    @Column(length = 30)
+    @Column(columnDefinition = "TEXT")
     private String vodafoneCashNumber;
 
-    @Column(length = 30)
+    @Column(columnDefinition = "TEXT")
     private String orangeCashNumber;
 
-    @Column(length = 30)
+    @Column(columnDefinition = "TEXT")
     private String etisalatCashNumber;
 
-    @Column(length = 30)
+    @Column(columnDefinition = "TEXT")
     private String wePayNumber;
 
-    @Column(length = 100)
+    @Column(columnDefinition = "TEXT")
     private String instaPayAddress;
 
-    @Column(length = 100)
+    @Column(columnDefinition = "TEXT")
     private String otherWalletName;
 
-    @Column(length = 30)
+    @Column(columnDefinition = "TEXT")
     private String otherWalletNumber;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(columnDefinition = "TEXT")
     private CustomerCategory category;
 
     @Column(nullable = false, columnDefinition = "boolean default true")
     private boolean hasFixedPrices = true;
 
-    @Column(nullable = false, precision = 12, scale = 2)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal balance = BigDecimal.ZERO;
 
     @Column(nullable = false)

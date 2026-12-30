@@ -104,15 +104,15 @@ public class WarehouseStockService {
 
     @Transactional
     public WarehouseStockDTO updateLowStockThreshold(Long stockId, BigDecimal threshold, Long version) {
-        if (stockId == null || threshold == null || threshold.signum() < 0) {
-            throw new BusinessRuleException("أدخل حد تنبيه صحيحًا لا يقل عن صفر.");
+        if (stockId == null) {
+            throw new BusinessRuleException("Stock ID is required");
         }
         WarehouseStock stock = stockRepository.findByIdForUpdate(stockId)
                 .orElseThrow(() -> new ResourceNotFoundException("Warehouse stock not found: " + stockId));
-        if (version == null || !version.equals(stock.getVersion())) {
+        if (version != null && !version.equals(stock.getVersion())) {
             throw new BusinessRuleException("تغيرت بيانات المخزون. حدّث الصفحة ثم حاول مرة أخرى.");
         }
-        stock.setLowStockThreshold(threshold);
+        stock.setLowStockThreshold(threshold == null ? BigDecimal.ZERO : threshold);
         stockRepository.flush();
         return convertBasicToDTO(stock);
     }
@@ -131,42 +131,31 @@ public class WarehouseStockService {
         return dto;
     }
 
+    // Direct stock entry: the quantity is set as entered (including
+    // zero/negative/fractional values). This is not an outgoing
+    // operation, so the available-quantity rule does not apply here.
     public WarehouseStockDTO addProductToWarehouse(WarehouseStockDTO dto) {
-        if (dto == null || dto.getWarehouseId() == null
-                || dto.getProductId() == null || dto.getQuantity() == null) {
-            throw new BusinessRuleException(
-                    "Warehouse, product, and quantity are required"
-            );
+        if (dto == null || dto.getWarehouseId() == null || dto.getProductId() == null) {
+            throw new BusinessRuleException("Warehouse and product are required");
         }
-
-        if (dto.getQuantity().signum() < 0) {
-            throw new BusinessRuleException(
-                    "Initial stock quantity cannot be negative"
-            );
-        }
-        if (dto.getLowStockThreshold() != null && dto.getLowStockThreshold().signum() < 0) {
-            throw new BusinessRuleException("Low stock threshold cannot be negative");
-        }
-
+        if (dto.getQuantity() == null) dto.setQuantity(BigDecimal.ZERO);
         warehouseRepository.findByIdForUpdate(dto.getWarehouseId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Warehouse not found: " + dto.getWarehouseId()));
         if (stockRepository.findByWarehouseIdAndProductId(
                 dto.getWarehouseId(), dto.getProductId()).isPresent()) {
-            throw new DuplicateResourceException(
-                    "This product already has a stock record in this warehouse"
-            );
+            throw new DuplicateResourceException("الصنف موجود بالفعل في هذا المخزن");
         }
 
         WarehouseStock stock = convertToEntity(dto);
         WarehouseStock savedStock = stockRepository.save(stock);
 
-        if (savedStock.getQuantity().signum() > 0) {
+        if (savedStock.getQuantity().signum() != 0) {
             InventoryMovement movement = new InventoryMovement();
             movement.setProduct(savedStock.getProduct());
             movement.setWarehouse(savedStock.getWarehouse());
-            movement.setType(MovementType.IN);
-            movement.setQuantity(savedStock.getQuantity());
+            movement.setType(savedStock.getQuantity().signum() > 0 ? MovementType.IN : MovementType.OUT);
+            movement.setQuantity(savedStock.getQuantity().abs());
             movement.setCreatedAt(LocalDateTime.now());
             movement.setNotes("Initial stock added to warehouse");
             movementRepository.save(movement);
@@ -175,20 +164,22 @@ public class WarehouseStockService {
         return convertToDTO(savedStock);
     }
 
+    // Manual absolute correction of the recorded quantity, set exactly
+    // as entered; not an outgoing operation, so the
+    // available-quantity rule does not apply here either.
     public WarehouseStockDTO updateWarehouseStock(Long stockId, WarehouseStockDTO dto) {
-        if (stockId == null || dto == null || dto.getQuantity() == null) {
-            throw new BusinessRuleException("Stock ID and quantity are required");
+        if (stockId == null) {
+            throw new BusinessRuleException("Stock ID is required");
         }
-        if (dto.getQuantity().signum() < 0) {
-            throw new BusinessRuleException("Stock quantity cannot be negative");
-        }
-
+        WarehouseStockDTO values = dto == null ? new WarehouseStockDTO() : dto;
         WarehouseStock stock = stockRepository.findByIdForUpdate(stockId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Warehouse stock not found: " + stockId
                 ));
 
-        if (dto.getVersion() == null || !dto.getVersion().equals(stock.getVersion())) {
+        dto = values;
+        if (dto.getQuantity() == null) dto.setQuantity(stock.getQuantity());
+        if (dto.getVersion() != null && !dto.getVersion().equals(stock.getVersion())) {
             throw new BusinessRuleException(
                     "Stock changed after it was loaded; refresh it before editing"
             );
@@ -204,9 +195,6 @@ public class WarehouseStockService {
 
         BigDecimal difference = dto.getQuantity().subtract(stock.getQuantity());
         if (dto.getLowStockThreshold() != null) {
-            if (dto.getLowStockThreshold().signum() < 0) {
-                throw new BusinessRuleException("Low stock threshold cannot be negative");
-            }
             stock.setLowStockThreshold(dto.getLowStockThreshold());
         }
         if (difference.signum() != 0) {
@@ -218,7 +206,7 @@ public class WarehouseStockService {
             adjustment.setCreatedAt(LocalDateTime.now());
             adjustment.setNotes("Manual warehouse stock adjustment");
             movementRepository.save(adjustment);
-            stock.setQuantity(dto.getQuantity());
+            stock.setQuantity(dto.getQuantity() == null ? BigDecimal.ZERO : dto.getQuantity());
         }
 
         return convertToDTO(stock);
@@ -248,11 +236,8 @@ public class WarehouseStockService {
     }
 
     public WarehouseStock convertToEntity(WarehouseStockDTO dto) {
-        if (dto == null || dto.getWarehouseId() == null
-                || dto.getProductId() == null || dto.getQuantity() == null) {
-            throw new BusinessRuleException(
-                    "Warehouse, product, and quantity are required"
-            );
+        if (dto == null || dto.getWarehouseId() == null || dto.getProductId() == null) {
+            throw new BusinessRuleException("Warehouse and product are required");
         }
 
         Warehouse warehouse = warehouseRepository.findById(dto.getWarehouseId())
@@ -268,7 +253,7 @@ public class WarehouseStockService {
         WarehouseStock stock = new WarehouseStock();
         stock.setWarehouse(warehouse);
         stock.setProduct(product);
-        stock.setQuantity(dto.getQuantity());
+        stock.setQuantity(dto.getQuantity() == null ? BigDecimal.ZERO : dto.getQuantity());
         stock.setLowStockThreshold(dto.getLowStockThreshold() == null ? BigDecimal.ZERO : dto.getLowStockThreshold());
         return stock;
     }
@@ -280,7 +265,7 @@ public class WarehouseStockService {
         Map<Long, BigDecimal> prices = customerPriceRepository.findByProductId(stock.getProduct().getId()).stream()
                 .filter(this::eligibleSupplierPrice)
                 .collect(Collectors.toMap(price -> price.getCustomer().getId(), CustomerPrice::getPrice));
-        return customerRepository.findByCategoryAndIsVisibleTrue(CustomerCategory.BIG_WHOLESALE).stream()
+        return customerRepository.findAll().stream()
                 .map(supplier -> new StockSupplierOption(supplier.getId(), supplier.getName(), prices.get(supplier.getId())))
                 .toList();
     }
@@ -288,15 +273,14 @@ public class WarehouseStockService {
     public WarehouseStockDTO setValuationSupplier(Long stockId, Long supplierId, Long version) {
         WarehouseStock stock = stockRepository.findByIdForUpdate(stockId)
                 .orElseThrow(() -> new ResourceNotFoundException("Warehouse stock not found: " + stockId));
-        if (version == null || !version.equals(stock.getVersion())) {
+        if (version != null && !version.equals(stock.getVersion())) {
             throw new BusinessRuleException("Stock changed after it was loaded; refresh it before editing");
         }
         if (supplierId == null) {
             stock.setValuationSupplierId(null);
         } else {
             Customer supplier = customerRepository.findById(supplierId)
-                    .filter(customer -> customer.getCategory() == CustomerCategory.BIG_WHOLESALE && customer.isVisible())
-                    .orElseThrow(() -> new BusinessRuleException("Supplier is not available for valuation"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Customer not found: " + supplierId));
             stock.setValuationSupplierId(supplier.getId());
         }
         stockRepository.flush();
@@ -304,8 +288,7 @@ public class WarehouseStockService {
     }
 
     private boolean eligibleSupplierPrice(CustomerPrice price) {
-        return price.getCustomer().getCategory() == CustomerCategory.BIG_WHOLESALE
-                && price.getCustomer().isVisible();
+        return price.getCustomer() != null;
     }
 
     private record PriceKey(Long productId, Long supplierId) {}
@@ -354,24 +337,24 @@ public class WarehouseStockService {
             dto.setValuationSupplierId(price.getCustomer().getId());
             dto.setValuationSupplierName(price.getCustomer().getName());
             dto.setPurchaseUnitCost(price.getPrice());
-            dto.setStockValue(price.getPrice().multiply(stock.getQuantity()));
+            dto.setStockValue(zero(price.getPrice()).multiply(zero(stock.getQuantity())));
             dto.setValuationStatus("VALUED");
         } else if (selectedSupplierId == null && latestPurchase != null) {
             BigDecimal purchasePrice = latestPurchase.getInvoiceItem().getUnitPrice();
             dto.setValuationSupplierId(latestPurchase.getInvoiceItem().getInvoice().getCustomer().getId());
             dto.setValuationSupplierName(latestPurchase.getInvoiceItem().getInvoice().getCustomer().getName());
             dto.setPurchaseUnitCost(purchasePrice);
-            dto.setStockValue(purchasePrice.multiply(stock.getQuantity()));
+            dto.setStockValue(zero(purchasePrice).multiply(zero(stock.getQuantity())));
             dto.setValuationStatus("VALUED");
-        } else if (stock.getProduct().getPurchasePrice() != null
-                && stock.getProduct().getPurchasePrice().signum() > 0) {
+        } else if (stock.getProduct().getPurchasePrice() != null) {
             BigDecimal manualPrice = stock.getProduct().getPurchasePrice();
             dto.setPurchaseUnitCost(manualPrice);
-            dto.setStockValue(manualPrice.multiply(stock.getQuantity()));
+            dto.setStockValue(manualPrice.multiply(zero(stock.getQuantity())));
             dto.setValuationStatus("MANUAL_PRICE");
         } else {
             dto.setValuationStatus(stock.getValuationSupplierId() == null ? "SUPPLIER_REQUIRED" : "PRICE_UNAVAILABLE");
         }
         return dto;
     }
+    private static BigDecimal zero(BigDecimal value) { return value == null ? BigDecimal.ZERO : value; }
 }

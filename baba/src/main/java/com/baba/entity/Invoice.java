@@ -16,7 +16,7 @@ public class Invoice {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true)
+    @Column(columnDefinition = "TEXT")
     private String invoiceNumber;
 
     @ManyToOne(optional = true)
@@ -24,33 +24,33 @@ public class Invoice {
     private Customer customer;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(columnDefinition = "TEXT")
     private InvoiceType type;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = true)
+    @Column(columnDefinition = "TEXT")
     private InvoiceDirection direction = InvoiceDirection.SALE;
 
     @Column(nullable = false, columnDefinition = "boolean default true")
     private boolean useCustomerPrices = true;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(columnDefinition = "TEXT")
     private InvoiceStatus status = InvoiceStatus.DRAFT;
 
-    @Column(nullable = false)
+    @Column
     private LocalDateTime createdAt = LocalDateTime.now();
 
-    @Column(nullable = false, precision = 12, scale = 2)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal subtotal = BigDecimal.ZERO;
 
-    @Column(nullable = false, precision = 12, scale = 2)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal discount = BigDecimal.ZERO;
 
-    @Column(nullable = false, precision = 12, scale = 2)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal total = BigDecimal.ZERO;
 
-    @Column(length = 1000)
+    @Column(columnDefinition = "TEXT")
     private String notes;
 
     public Invoice() {}

@@ -48,12 +48,16 @@ public class InvoiceItemService {
 
         InvoiceItem item = new InvoiceItem();
         item.setProduct(product);
-        item.setProductName(product.getName());
+        item.setProductName(dto.getProductName() == null ? product.getName() : dto.getProductName());
         item.setQuantity(dto.getQuantity() == null ? BigDecimal.ZERO : dto.getQuantity());
         item.setDiscount(dto.getDiscount() == null
                 ? BigDecimal.ZERO
                 : dto.getDiscount());
         item.setNotes(dto.getNotes());
+        item.setUnitPrice(dto.getUnitPrice() == null ? BigDecimal.ZERO : dto.getUnitPrice());
+        item.setLineTotal(dto.getLineTotal() == null ? BigDecimal.ZERO : dto.getLineTotal());
+        item.setReturnedQuantity(dto.getReturnedQuantity() == null
+                ? BigDecimal.ZERO : dto.getReturnedQuantity());
 
         if (dto.getInvoiceId() != null) {
             Invoice invoice = invoiceRepository.findById(dto.getInvoiceId())

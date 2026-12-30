@@ -31,12 +31,12 @@ public interface WarehouseStockRepository extends JpaRepository<WarehouseStock, 
     @Query("select stock from WarehouseStock stock " +
             "join fetch stock.product product " +
             "join fetch stock.warehouse warehouse " +
-            "where product.active = true and stock.lowStockThreshold > 0 and stock.quantity <= stock.lowStockThreshold " +
+            "where stock.quantity <= stock.lowStockThreshold " +
             "order by stock.quantity asc, product.name asc, warehouse.name asc")
     List<WarehouseStock> findLowStockItems();
 
     @Query("select count(stock) from WarehouseStock stock " +
-            "where stock.product.active = true and stock.lowStockThreshold > 0 and stock.quantity <= stock.lowStockThreshold")
+            "where stock.quantity <= stock.lowStockThreshold")
     long countLowStockItems();
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -52,8 +52,7 @@ public interface WarehouseStockRepository extends JpaRepository<WarehouseStock, 
     @Query("select stock from WarehouseStock stock " +
             "join fetch stock.product product " +
             "join fetch stock.warehouse warehouse " +
-            "where stock.quantity > 0 " +
-            "and (:keyword = '' " +
+            "where (:keyword = '' " +
             "or replace(lower(product.name), ' ', '') like lower(concat('%', replace(:keyword, ' ', ''), '%')) " +
             "or lower(coalesce(product.code, '')) like lower(concat('%', :keyword, '%'))) " +
             "order by product.name, warehouse.name")
@@ -65,7 +64,6 @@ public interface WarehouseStockRepository extends JpaRepository<WarehouseStock, 
             "join fetch stock.product product " +
             "join fetch stock.warehouse warehouse " +
             "where warehouse.id = :warehouseId " +
-            "and stock.quantity > 0 " +
             "and (:keyword = '' " +
             "or replace(lower(product.name), ' ', '') like lower(concat('%', replace(:keyword, ' ', ''), '%')) " +
             "or lower(coalesce(product.code, '')) like lower(concat('%', :keyword, '%'))) " +

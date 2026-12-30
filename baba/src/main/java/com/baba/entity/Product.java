@@ -2,8 +2,6 @@
 package com.baba.entity;
 
 import jakarta.persistence.*;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
 @Entity
@@ -14,26 +12,27 @@ public class Product {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @NotBlank
-    @Column(nullable = false)
+    @Column(columnDefinition = "TEXT")
     private String name;
 
+    @Column(columnDefinition = "TEXT")
     private String code;
+    @Column(columnDefinition = "TEXT")
     private String description;
 
-    @Size(max = 80)
+    @Column(columnDefinition = "TEXT")
     private String unit = "قطعة";
 
     @Column(nullable = false)
     private boolean active = true;
 
-    @Column(name = "purchase_price", precision = 12, scale = 2)
+    @Column(name = "purchase_price", precision = 30, scale = 10)
     private BigDecimal purchasePrice;
 
-    @Column(name = "cost_price", nullable = false, precision = 12, scale = 2)
+    @Column(name = "cost_price", nullable = false, precision = 30, scale = 10)
     private BigDecimal costPrice = BigDecimal.ZERO;
 
-    @Column(precision = 12, scale = 2)
+    @Column(precision = 30, scale = 10)
     private BigDecimal wholesalePrice;
 
     public Product() {}

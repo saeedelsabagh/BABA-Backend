@@ -5,7 +5,6 @@ import com.baba.dto.ProductPriceDTO;
 import com.baba.dto.WarehouseStockDTO;
 import com.baba.entity.WarehouseStock;
 import com.baba.enums.PriceCategory;
-import com.baba.exception.BusinessRuleException;
 import com.baba.exception.ResourceNotFoundException;
 import com.baba.repository.WarehouseRepository;
 import com.baba.repository.WarehouseStockRepository;
@@ -42,21 +41,14 @@ public class WarehouseProductCreationService {
 
     @Transactional
     public WarehouseStockDTO create(Long warehouseId, CreateRequest request) {
-        if (request == null || request.name() == null || request.name().isBlank()
-                || request.name().strip().replaceAll("(?U)\\s+", " ").length() > 150
-                || (request.unit() != null && request.unit().length() > 80)
-                || (request.code() != null && request.code().length() > 80)
-                || (request.description() != null && request.description().length() > 255)
-                || request.quantity() == null || request.quantity().signum() < 0
-                || (request.lowStockThreshold() != null && request.lowStockThreshold().signum() < 0)
-                || (request.purchasePrice() != null && request.purchasePrice().signum() < 0)
-                || (request.wholesalePrice() != null && request.wholesalePrice().signum() < 0)
-                || request.retailPrice() == null || request.retailPrice().signum() < 0) {
-            throw new BusinessRuleException("Product, non-negative quantity, and non-negative prices are required");
-        }
-        if (!warehouseRepository.existsById(warehouseId)) {
+        CreateRequest values = request == null
+                ? new CreateRequest(null, null, null, null, null, null, null, null, null)
+                : request;
+        if (warehouseId == null || !warehouseRepository.existsById(warehouseId)) {
             throw new ResourceNotFoundException("Warehouse not found: " + warehouseId);
         }
+        products.rejectDuplicateNameInWarehouse(values.name(), warehouseId, null);
+        request = values;
         ProductDTO product = new ProductDTO();
         product.setName(request.name());
         product.setUnit(request.unit());
@@ -72,27 +64,22 @@ public class WarehouseProductCreationService {
         WarehouseStockDTO stock = new WarehouseStockDTO();
         stock.setWarehouseId(warehouseId);
         stock.setProductId(productId);
-        stock.setQuantity(request.quantity());
+        stock.setQuantity(request.quantity() == null ? BigDecimal.ZERO : request.quantity());
         stock.setLowStockThreshold(request.lowStockThreshold() == null ? BigDecimal.ZERO : request.lowStockThreshold());
         return stocks.addProductToWarehouse(stock);
     }
 
     @Transactional
     public WarehouseStockDTO update(Long stockId, UpdateRequest request) {
-        if (request == null || request.name() == null || request.name().isBlank()
-                || request.name().strip().replaceAll("(?U)\\s+", " ").length() > 150
-                || (request.unit() != null && request.unit().length() > 80)
-                || (request.code() != null && request.code().length() > 80)
-                || (request.description() != null && request.description().length() > 255)
-                || request.quantity() == null || request.quantity().signum() < 0 || request.version() == null
-                || (request.lowStockThreshold() != null && request.lowStockThreshold().signum() < 0)
-                || (request.purchasePrice() != null && request.purchasePrice().signum() < 0)
-                || (request.wholesalePrice() != null && request.wholesalePrice().signum() < 0)
-                || request.retailPrice() == null || request.retailPrice().signum() < 0) {
-            throw new BusinessRuleException("Product, non-negative quantity, and non-negative prices are required");
-        }
         WarehouseStock current = stockRepository.findById(stockId)
                 .orElseThrow(() -> new ResourceNotFoundException("Warehouse stock not found: " + stockId));
+        UpdateRequest values = request == null
+                ? new UpdateRequest(current.getProduct().getName(), current.getProduct().getUnit(),
+                        current.getProduct().getCode(), current.getProduct().getDescription(),
+                        current.getProduct().getPurchasePrice(), current.getProduct().getWholesalePrice(),
+                        null, current.getQuantity(), current.getLowStockThreshold(), current.getVersion())
+                : request;
+        request = values;
         Long productId = current.getProduct().getId();
         ProductDTO product = new ProductDTO();
         product.setName(request.name());
@@ -109,7 +96,7 @@ public class WarehouseProductCreationService {
         WarehouseStockDTO stock = new WarehouseStockDTO();
         stock.setWarehouseId(current.getWarehouse().getId());
         stock.setProductId(productId);
-        stock.setQuantity(request.quantity());
+        stock.setQuantity(request.quantity() == null ? current.getQuantity() : request.quantity());
         stock.setLowStockThreshold(request.lowStockThreshold() == null ? current.getLowStockThreshold() : request.lowStockThreshold());
         stock.setVersion(request.version());
         return stocks.updateWarehouseStock(stockId, stock);
@@ -119,7 +106,6 @@ public class WarehouseProductCreationService {
         ProductPriceDTO existing = prices.getProductPrices(productId).stream()
                 .filter(item -> item.getCategory() == category).findFirst().orElse(null);
         if (amount == null) {
-            if (existing != null) prices.delete(existing.getId());
             return;
         }
         ProductPriceDTO price = new ProductPriceDTO();

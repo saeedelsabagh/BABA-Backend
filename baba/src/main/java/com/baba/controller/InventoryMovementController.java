@@ -2,7 +2,6 @@ package com.baba.controller;
 
 import com.baba.Service.InventoryMovementService;
 import com.baba.dto.InventoryMovementDTO;
-import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -49,7 +48,7 @@ public class InventoryMovementController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public InventoryMovementDTO createMovement(
-            @Valid @RequestBody InventoryMovementDTO dto
+            @RequestBody(required = false) InventoryMovementDTO dto
     ) {
         return movementService.create(dto);
     }
@@ -57,7 +56,7 @@ public class InventoryMovementController {
     @PutMapping("/{movementId}")
     public InventoryMovementDTO updateMovement(
             @PathVariable Long movementId,
-            @Valid @RequestBody InventoryMovementDTO dto
+            @RequestBody(required = false) InventoryMovementDTO dto
     ) {
         return movementService.update(movementId, dto);
     }

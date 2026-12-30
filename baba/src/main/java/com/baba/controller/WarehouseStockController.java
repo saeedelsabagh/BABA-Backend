@@ -3,7 +3,6 @@ package com.baba.controller;
 import com.baba.Service.WarehouseStockService;
 import com.baba.Service.WarehouseProductCreationService;
 import com.baba.dto.WarehouseStockDTO;
-import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -50,16 +49,17 @@ public class WarehouseStockController {
 
     @PutMapping("/api/warehouse-stocks/{stockId}/low-stock-threshold")
     public WarehouseStockDTO updateLowStockThreshold(@PathVariable Long stockId,
-            @RequestBody LowStockThresholdRequest request) {
-        return stockService.updateLowStockThreshold(stockId, request.threshold(), request.version());
+            @RequestBody(required = false) LowStockThresholdRequest request) {
+        return stockService.updateLowStockThreshold(stockId, request == null ? null : request.threshold(), request == null ? null : request.version());
     }
 
     @PostMapping("/api/warehouses/{warehouseId}/items")
     @ResponseStatus(HttpStatus.CREATED)
     public WarehouseStockDTO addProductToWarehouse(
             @PathVariable Long warehouseId,
-            @RequestBody WarehouseStockDTO dto
+            @RequestBody(required = false) WarehouseStockDTO dto
     ) {
+        if (dto == null) dto = new WarehouseStockDTO();
         dto.setWarehouseId(warehouseId);
         return stockService.addProductToWarehouse(dto);
     }
@@ -67,20 +67,20 @@ public class WarehouseStockController {
     @PostMapping("/api/warehouses/{warehouseId}/products")
     @ResponseStatus(HttpStatus.CREATED)
     public WarehouseStockDTO createProductAndStock(@PathVariable Long warehouseId,
-            @RequestBody WarehouseProductCreationService.CreateRequest request) {
+            @RequestBody(required = false) WarehouseProductCreationService.CreateRequest request) {
         return productCreationService.create(warehouseId, request);
     }
 
     @PutMapping("/api/warehouse-stocks/{stockId}/product")
     public WarehouseStockDTO updateProductAndStock(@PathVariable Long stockId,
-            @RequestBody WarehouseProductCreationService.UpdateRequest request) {
+            @RequestBody(required = false) WarehouseProductCreationService.UpdateRequest request) {
         return productCreationService.update(stockId, request);
     }
 
     @PutMapping("/api/warehouse-stocks/{stockId}")
     public WarehouseStockDTO updateStock(
             @PathVariable Long stockId,
-            @Valid @RequestBody WarehouseStockDTO dto
+            @RequestBody(required = false) WarehouseStockDTO dto
     ) {
         return stockService.updateWarehouseStock(stockId, dto);
     }
@@ -96,8 +96,8 @@ public class WarehouseStockController {
     @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/api/warehouse-stocks/{stockId}/valuation-supplier")
     public WarehouseStockDTO setValuationSupplier(@PathVariable Long stockId,
-            @RequestBody ValuationSupplierRequest request) {
-        return stockService.setValuationSupplier(stockId, request.supplierId(), request.version());
+            @RequestBody(required = false) ValuationSupplierRequest request) {
+        return stockService.setValuationSupplier(stockId, request == null ? null : request.supplierId(), request == null ? null : request.version());
     }
 
     @DeleteMapping("/api/warehouse-stocks/{stockId}")

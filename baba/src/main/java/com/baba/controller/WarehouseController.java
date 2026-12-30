@@ -2,7 +2,6 @@ package com.baba.controller;
 
 import com.baba.Service.WarehouseService;
 import com.baba.dto.WarehouseDTO;
-import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,14 +32,14 @@ public class WarehouseController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public WarehouseDTO createWarehouse(@Valid @RequestBody WarehouseDTO dto) {
+    public WarehouseDTO createWarehouse(@RequestBody(required = false) WarehouseDTO dto) {
         return warehouseService.create(dto);
     }
 
     @PutMapping("/{warehouseId}")
     public WarehouseDTO updateWarehouse(
             @PathVariable Long warehouseId,
-            @Valid @RequestBody WarehouseDTO dto
+            @RequestBody(required = false) WarehouseDTO dto
     ) {
         return warehouseService.update(warehouseId, dto);
     }

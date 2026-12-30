@@ -7,7 +7,6 @@ import com.baba.entity.Warehouse;
 import com.baba.entity.WarehouseStock;
 import com.baba.enums.MovementType;
 import com.baba.exception.BusinessRuleException;
-import com.baba.exception.InsufficientStockException;
 import com.baba.exception.ResourceNotFoundException;
 import com.baba.repository.InventoryMovementRepository;
 import com.baba.repository.ProductRepository;
@@ -76,6 +75,11 @@ public class InventoryMovementService {
 
     public InventoryMovementDTO create(InventoryMovementDTO dto) {
         InventoryMovement movement = convertToEntity(dto);
+        // Outgoing (OUT, or a negative IN/ADJUSTMENT) must not exceed the
+        // available quantity; checked before any stock change.
+        validateNetStockDeductions(List.of(StockGuard.Leg.of(
+                movement.getWarehouse(), movement.getProduct(),
+                signedQuantity(movement.getType(), movement.getQuantity()))));
         WarehouseStock stock = findStockForUpdate(
                 movement.getWarehouse().getId(),
                 movement.getProduct().getId()
@@ -90,6 +94,11 @@ public class InventoryMovementService {
         ensureManualMovement(movement);
         validateManualMovement(dto);
 
+        if (dto == null) dto = new InventoryMovementDTO();
+        if (dto.getProductId() == null) dto.setProductId(movement.getProduct().getId());
+        if (dto.getWarehouseId() == null) dto.setWarehouseId(movement.getWarehouse().getId());
+        if (dto.getType() == null) dto.setType(movement.getType());
+        if (dto.getQuantity() == null) dto.setQuantity(movement.getQuantity());
         if (!movement.getProduct().getId().equals(dto.getProductId())
                 || !movement.getWarehouse().getId().equals(dto.getWarehouseId())) {
             throw new BusinessRuleException(
@@ -97,31 +106,23 @@ public class InventoryMovementService {
             );
         }
 
+        BigDecimal oldDelta = signedQuantity(movement.getType(), movement.getQuantity());
+        BigDecimal newDelta = signedQuantity(dto.getType(), dto.getQuantity());
+        // Only the net correction is judged: re-saving the same outgoing
+        // quantity (correction zero) or reducing it is never blocked,
+        // while increasing it beyond the current availability is.
+        BigDecimal correction = newDelta.subtract(oldDelta);
+        validateNetStockDeductions(List.of(StockGuard.Leg.of(
+                movement.getWarehouse(), movement.getProduct(), correction)));
+
         WarehouseStock stock = findStockForUpdate(
                 movement.getWarehouse().getId(),
                 movement.getProduct().getId()
         );
-        BigDecimal oldDelta = signedQuantity(movement.getType(), movement.getQuantity());
-        BigDecimal newDelta = signedQuantity(dto.getType(), dto.getQuantity());
-        BigDecimal correction = newDelta.subtract(oldDelta);
+        stock.setQuantity(zero(stock.getQuantity()).add(correction));
 
-        if (correction.signum() > 0) {
-            stock.setQuantity(stock.getQuantity().add(correction));
-        } else if (correction.signum() < 0) {
-            BigDecimal quantityToRemove = correction.negate();
-            if (stock.getQuantity().compareTo(quantityToRemove) < 0) {
-                throw new InsufficientStockException(
-                        movement.getProduct().getId(),
-                        movement.getWarehouse().getId(),
-                        quantityToRemove,
-                        stock.getQuantity()
-                );
-            }
-            stock.setQuantity(stock.getQuantity().subtract(quantityToRemove));
-        }
-
-        movement.setType(dto.getType());
-        movement.setQuantity(dto.getQuantity());
+        movement.setType(dto.getType() == null ? MovementType.IN : dto.getType());
+        movement.setQuantity(dto.getQuantity() == null ? BigDecimal.ZERO : dto.getQuantity());
         movement.setCreatedAt(dto.getCreatedAt() == null
                 ? movement.getCreatedAt()
                 : dto.getCreatedAt());
@@ -132,23 +133,17 @@ public class InventoryMovementService {
     public void delete(Long movementId) {
         InventoryMovement movement = findMovement(movementId);
         ensureManualMovement(movement);
+        // Deleting an outgoing movement returns stock and is never
+        // blocked; deleting an incoming one deducts and is checked.
+        BigDecimal reverseDelta = signedQuantity(movement.getType(), movement.getQuantity()).negate();
+        validateNetStockDeductions(List.of(StockGuard.Leg.of(
+                movement.getWarehouse(), movement.getProduct(), reverseDelta)));
         WarehouseStock stock = findStockForUpdate(
                 movement.getWarehouse().getId(),
                 movement.getProduct().getId()
         );
 
-        BigDecimal reverseDelta = signedQuantity(movement.getType(), movement.getQuantity()).negate();
-        if (reverseDelta.signum() > 0) {
-            stock.setQuantity(stock.getQuantity().add(reverseDelta));
-        } else if (reverseDelta.signum() < 0) {
-            BigDecimal quantityToRemove = reverseDelta.negate();
-            if (stock.getQuantity().compareTo(quantityToRemove) < 0) {
-                throw new BusinessRuleException(
-                        "This movement cannot be deleted because the added stock has already been used"
-                );
-            }
-            stock.setQuantity(stock.getQuantity().subtract(quantityToRemove));
-        }
+        stock.setQuantity(zero(stock.getQuantity()).add(reverseDelta));
 
         movementRepository.delete(movement);
     }
@@ -168,8 +163,8 @@ public class InventoryMovementService {
         InventoryMovement movement = new InventoryMovement();
         movement.setProduct(product);
         movement.setWarehouse(warehouse);
-        movement.setType(dto.getType());
-        movement.setQuantity(dto.getQuantity());
+        movement.setType(dto.getType() == null ? MovementType.IN : dto.getType());
+        movement.setQuantity(dto.getQuantity() == null ? BigDecimal.ZERO : dto.getQuantity());
         movement.setCreatedAt(dto.getCreatedAt() == null
                 ? LocalDateTime.now()
                 : dto.getCreatedAt());
@@ -197,24 +192,8 @@ public class InventoryMovementService {
     }
 
     private void validateManualMovement(InventoryMovementDTO dto) {
-        if (dto == null || dto.getProductId() == null || dto.getWarehouseId() == null
-                || dto.getType() == null || dto.getQuantity() == null) {
-            throw new BusinessRuleException(
-                    "Product, warehouse, movement type, and quantity are required"
-            );
-        }
-        if (dto.getQuantity().signum() <= 0) {
-            throw new BusinessRuleException("Movement quantity must be positive");
-        }
-        if (dto.getType() == MovementType.ADJUSTMENT) {
-            throw new BusinessRuleException(
-                    "Choose IN or OUT for a manual stock movement"
-            );
-        }
-        if (dto.getInvoiceItemId() != null) {
-            throw new BusinessRuleException(
-                    "Invoice movements are managed by the invoice service"
-            );
+        if (dto == null || dto.getProductId() == null || dto.getWarehouseId() == null) {
+            throw new BusinessRuleException("Product and warehouse are required");
         }
     }
 
@@ -239,39 +218,54 @@ public class InventoryMovementService {
                     "Invoice movements cannot be edited or deleted directly"
             );
         }
-        if (movement.getType() == MovementType.ADJUSTMENT) {
-            throw new BusinessRuleException(
-                    "Adjustment movements cannot be edited or deleted directly"
-            );
+    }
+
+    /**
+     * Locks each warehouse/stock row in key order and rejects a net
+     * deduction above the available quantity before anything is applied.
+     * A missing stock row means zero available and is not created here.
+     */
+    private void validateNetStockDeductions(List<StockGuard.Leg> legs) {
+        for (StockGuard.Leg leg : StockGuard.aggregate(legs)) {
+            Warehouse lockedWarehouse = warehouseRepository.findByIdForUpdate(leg.warehouseId())
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                            "Warehouse not found: " + leg.warehouseId()));
+            WarehouseStock stock = stockRepository
+                    .findByWarehouseIdAndProductIdForUpdate(leg.warehouseId(), leg.productId())
+                    .orElse(null);
+            StockGuard.requireAvailable(
+                    leg.withWarehouseName(lockedWarehouse.getName()),
+                    stock == null ? BigDecimal.ZERO : zero(stock.getQuantity()));
         }
     }
 
     private void applyStockChange(WarehouseStock stock, MovementType type, BigDecimal quantity) {
-        if (type == MovementType.IN) {
-            stock.setQuantity(stock.getQuantity().add(quantity));
-            return;
-        }
-        if (stock.getQuantity().compareTo(quantity) < 0) {
-            throw new InsufficientStockException(
-                    stock.getProduct().getId(),
-                    stock.getWarehouse().getId(),
-                    quantity,
-                    stock.getQuantity()
-            );
-        }
-        stock.setQuantity(stock.getQuantity().subtract(quantity));
+        stock.setQuantity(zero(stock.getQuantity()).add(signedQuantity(type, quantity)));
     }
 
     private BigDecimal signedQuantity(MovementType type, BigDecimal quantity) {
-        return type == MovementType.IN ? quantity : quantity.negate();
+        BigDecimal value = zero(quantity);
+        if (type == MovementType.OUT) return value.negate();
+        return value;
+    }
+
+    private static BigDecimal zero(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
     }
 
     private WarehouseStock findStockForUpdate(Long warehouseId, Long productId) {
         return stockRepository.findByWarehouseIdAndProductIdForUpdate(warehouseId, productId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Stock record not found for product " + productId
-                                + " in warehouse " + warehouseId
-                ));
+                .orElseGet(() -> {
+                    Warehouse warehouse = warehouseRepository.findById(warehouseId)
+                            .orElseThrow(() -> new ResourceNotFoundException("Warehouse not found: " + warehouseId));
+                    Product product = productRepository.findById(productId)
+                            .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + productId));
+                    WarehouseStock stock = new WarehouseStock();
+                    stock.setWarehouse(warehouse);
+                    stock.setProduct(product);
+                    stock.setQuantity(BigDecimal.ZERO);
+                    return stockRepository.save(stock);
+                });
     }
 
     private InventoryMovement findMovement(Long movementId) {

@@ -1,20 +1,14 @@
 package com.baba.dto;
 
-import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 
 public class CustomerPriceDTO {
     private Long id;
 
-    @NotNull(message = "Customer ID is required")
     private Long customerId;
 
-    @NotNull(message = "Product ID is required")
     private Long productId;
 
-    @NotNull(message = "Price is required")
-    @DecimalMin(value = "0.00", message = "Price cannot be negative")
     private BigDecimal price;
 
     private String customerName;

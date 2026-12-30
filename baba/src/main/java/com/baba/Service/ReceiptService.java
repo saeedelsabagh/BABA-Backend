@@ -6,7 +6,6 @@ import com.baba.entity.Customer;
 import com.baba.entity.Invoice;
 import com.baba.entity.Receipt;
 import com.baba.exception.BusinessRuleException;
-import com.baba.exception.DuplicateResourceException;
 import com.baba.exception.ResourceNotFoundException;
 import com.baba.repository.CustomerRepository;
 import com.baba.repository.InvoiceRepository;
@@ -82,32 +81,18 @@ public class ReceiptService {
 
     public ReceiptDTO create(ReceiptDTO dto) {
         Receipt receipt = convertToEntity(dto);
-        if (receiptRepository.existsByReceiptNumber(receipt.getReceiptNumber())) {
-            throw new DuplicateResourceException(
-                    "Receipt number already exists: " + receipt.getReceiptNumber()
-            );
-        }
         return convertToDTO(receiptRepository.save(receipt));
     }
 
     public ReceiptDTO update(Long receiptId, ReceiptDTO dto) {
         Receipt receipt = findReceipt(receiptId);
         Receipt updatedValues = convertToEntity(dto);
-
-        receiptRepository.findByReceiptNumber(updatedValues.getReceiptNumber())
-                .filter(existing -> !existing.getId().equals(receiptId))
-                .ifPresent(existing -> {
-                    throw new DuplicateResourceException(
-                            "Receipt number already exists: " + updatedValues.getReceiptNumber()
-                    );
-                });
-
         receipt.setReceiptNumber(updatedValues.getReceiptNumber());
         receipt.setCustomer(updatedValues.getCustomer());
         receipt.setInvoice(updatedValues.getInvoice());
         receipt.setAmount(updatedValues.getAmount());
         receipt.setPaymentMethod(updatedValues.getPaymentMethod());
-        receipt.setCreatedAt(dto.getCreatedAt() == null
+        receipt.setCreatedAt(dto == null || dto.getCreatedAt() == null
                 ? receipt.getCreatedAt()
                 : dto.getCreatedAt());
         receipt.setNotes(updatedValues.getNotes());
@@ -119,15 +104,9 @@ public class ReceiptService {
     }
 
     public Receipt convertToEntity(ReceiptDTO dto) {
-        if (dto == null || dto.getReceiptNumber() == null
-                || dto.getReceiptNumber().isBlank() || dto.getCustomerId() == null
-                || dto.getAmount() == null || dto.getAmount().signum() <= 0
-                || dto.getPaymentMethod() == null) {
-            throw new BusinessRuleException(
-                    "Receipt number, customer, positive amount, and payment method are required"
-            );
+        if (dto == null || dto.getCustomerId() == null) {
+            throw new BusinessRuleException("Customer is required");
         }
-
         Customer customer = customerRepository.findById(dto.getCustomerId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Customer not found: " + dto.getCustomerId()
@@ -138,20 +117,14 @@ public class ReceiptService {
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "Invoice not found: " + dto.getInvoiceId()
                     ));
-            if (invoice.getCustomer() != null
-                    && !invoice.getCustomer().getId().equals(customer.getId())) {
-                throw new BusinessRuleException(
-                        "Receipt customer does not match the invoice customer"
-                );
-            }
         }
-
         Receipt receipt = new Receipt();
-        receipt.setReceiptNumber(dto.getReceiptNumber().trim());
+        receipt.setReceiptNumber(dto.getReceiptNumber() == null ? "" : dto.getReceiptNumber().trim());
         receipt.setCustomer(customer);
         receipt.setInvoice(invoice);
-        receipt.setAmount(dto.getAmount());
-        receipt.setPaymentMethod(dto.getPaymentMethod());
+        receipt.setAmount(dto.getAmount() == null ? java.math.BigDecimal.ZERO : dto.getAmount());
+        receipt.setPaymentMethod(dto.getPaymentMethod() == null
+                ? com.baba.enums.PaymentMethod.CASH : dto.getPaymentMethod());
         receipt.setCreatedAt(dto.getCreatedAt() == null
                 ? LocalDateTime.now()
                 : dto.getCreatedAt());

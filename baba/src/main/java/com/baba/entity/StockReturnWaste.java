@@ -1,6 +1,5 @@
 package com.baba.entity;
 
-import jakarta.validation.constraints.DecimalMin;
 
 import com.baba.enums.StockOperationType;
 import jakarta.persistence.*;
@@ -15,11 +14,11 @@ public class StockReturnWaste {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 32)
+    @Column(nullable = false, unique = true, length = 255)
     private String operationNumber;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 16)
+    @Column(columnDefinition = "TEXT")
     private StockOperationType type;
 
     @ManyToOne(optional = false)
@@ -38,32 +37,31 @@ public class StockReturnWaste {
     @JoinColumn(name = "customer_id")
     private Customer customer;
 
-    @Column(length = 160)
+    @Column(columnDefinition = "TEXT")
     private String customerDisplayName;
 
-    @DecimalMin(value = "0", inclusive = false)
-    @Column(nullable = false, precision = 12, scale = 3)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal quantity = BigDecimal.ZERO;
 
-    @Column(nullable = false)
+    @Column
     private LocalDate operationDate;
 
-    @Column(nullable = false, precision = 12, scale = 2)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal unitCost = BigDecimal.ZERO;
 
-    @Column(nullable = false, precision = 14, scale = 2)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal totalValue = BigDecimal.ZERO;
 
-    @Column(nullable = false, precision = 12, scale = 2)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal soldUnitPrice = BigDecimal.ZERO;
 
-    @Column(nullable = false, precision = 12, scale = 2)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal customerBalanceImpact = BigDecimal.ZERO;
 
-    @Column(length = 120)
+    @Column(columnDefinition = "TEXT")
     private String referenceNumber;
 
-    @Column(length = 1000)
+    @Column(columnDefinition = "TEXT")
     private String notes;
 
     @OneToOne

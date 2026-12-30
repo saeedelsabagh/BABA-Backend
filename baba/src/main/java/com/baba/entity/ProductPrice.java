@@ -2,7 +2,6 @@ package com.baba.entity;
 
 import com.baba.enums.PriceCategory;
 import jakarta.persistence.*;
-import jakarta.validation.constraints.DecimalMin;
 import java.math.BigDecimal;
 
 @Entity
@@ -23,11 +22,10 @@ public class ProductPrice {
     private Product product;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(length = 255) // varchar: part of unique(product_id, category), TEXT cannot be indexed
     private PriceCategory category;
 
-    @DecimalMin("0.0")
-    @Column(nullable = false, precision = 12, scale = 2)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal price;
 
     public ProductPrice() {}

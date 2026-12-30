@@ -1,12 +1,10 @@
 package com.baba.entity;
 
-import jakarta.validation.constraints.DecimalMin;
 
 import java.math.BigDecimal;
 
 import com.baba.enums.MovementType;
 import jakarta.persistence.*;
-import jakarta.validation.constraints.NotNull;
 
 import java.time.LocalDateTime;
 
@@ -31,20 +29,17 @@ public class InventoryMovement {
     @JoinColumn(name = "invoice_item_id")
     private InvoiceItem invoiceItem;
 
-    @NotNull
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(columnDefinition = "TEXT")
     private MovementType type;
 
-    @DecimalMin(value = "0", inclusive = false)
-    @Column(nullable = false, precision = 12, scale = 3)
+    @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal quantity = BigDecimal.ZERO;
 
-    @NotNull
-    @Column(nullable = false)
+    @Column
     private LocalDateTime createdAt = LocalDateTime.now();
 
-    @Column(length = 1000)
+    @Column(columnDefinition = "TEXT")
     private String notes;
 
     public InventoryMovement() {}

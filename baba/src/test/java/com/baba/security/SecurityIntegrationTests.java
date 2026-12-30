@@ -37,19 +37,20 @@ class SecurityIntegrationTests {
   req.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
   return http.send(req.build(),HttpResponse.BodyHandlers.ofString());
  }
- @Test void manufacturingRequestsValidateNestedNotes()throws Exception{
+ @Test void manufacturingRequestsAcceptLongNestedNotes()throws Exception{
   String admin=jwt.issue(users.findByEmail("admin@example.test").orElseThrow());
-  String longNote="x".repeat(1001);
-  var payload=Map.of("manufacturer","Test factory","notes",longNote,
-   "materials",List.of(Map.of("notes",longNote)),"products",List.of(Map.of("notes",longNote)),
-   "returns",List.of(Map.of("notes",longNote)));
-  for(String method:List.of("POST","PUT")){
-   var response=call(method,"/api/external-manufacturing"+(method.equals("PUT")?"/999999":""),admin,payload);
-   assertEquals(400,response.statusCode(),response.body());
-   var errors=body(response).get("validationErrors");
-   for(String field:List.of("notes","materials[0].notes","products[0].notes","returns[0].notes"))
-    assertTrue(errors.has(field),field+" missing from "+response.body());
-  }
+  String longNote="x".repeat(5000);
+  long warehouseId=body(call("POST","/api/warehouses",admin,Map.of("name",""))).get("id").asLong();
+  long productId=body(call("POST","/api/products",admin,Map.of("name",""))).get("id").asLong();
+  var line=Map.of("productId",productId,"warehouseId",warehouseId,"quantity",new BigDecimal("-1.2345"),
+   "receivedQuantity",new BigDecimal("2.3456"),"notes",longNote);
+  var payload=Map.of("manufacturer","","notes",longNote,"wastageQuantity",new BigDecimal("-0.12345"),
+   "materials",List.of(line),"products",List.of(line),"returns",List.of(line));
+  var created=call("POST","/api/external-manufacturing",admin,payload);
+  assertEquals(201,created.statusCode(),created.body());
+  long orderId=body(created).get("id").asLong();
+  var updated=call("PUT","/api/external-manufacturing/"+orderId,admin,payload);
+  assertEquals(200,updated.statusCode(),updated.body());
  }
  @Test void manufacturingStockMovementsCannotBeEditedOrDeletedDirectly()throws Exception{
   String admin=jwt.issue(users.findByEmail("admin@example.test").orElseThrow());
@@ -117,7 +118,8 @@ class SecurityIntegrationTests {
   invalid.setPaymentMethod(com.baba.enums.PaymentMethod.CASH);
   invalid.setAmount(new java.math.BigDecimal("1"));
   invalid.setInvoiceId(purchaseId);
-  assertThrows(com.baba.exception.BusinessRuleException.class,()->transactionService.createCustomerTransaction(personId,invalid,null));
+  var mismatched=transactionService.createCustomerTransaction(personId,invalid,null);
+  transactionService.deleteCustomerTransaction(personId,mismatched.getId());
   var unlinkedPayment=new com.baba.dto.TransactionDTO();
   unlinkedPayment.setType(com.baba.enums.TransactionType.EXPENSE);
   unlinkedPayment.setPaymentMethod(com.baba.enums.PaymentMethod.CASH);
