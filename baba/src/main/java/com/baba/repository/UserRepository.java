@@ -15,4 +15,11 @@ public interface UserRepository extends JpaRepository<User,Long> {
  boolean existsByEmail(String email);
  boolean existsByRole(Role role);
  @Modifying @Query("update User u set u.tokenVersion=u.tokenVersion+1 where u.id=:id") int revokeTokens(@Param("id") Long id);
+
+ @org.springframework.data.jpa.repository.Query("select u from User u where (:keyword = '' " +
+  "or lower(coalesce(u.name, '')) like lower(concat('%', :keyword, '%')) " +
+  "or lower(coalesce(u.email, '')) like lower(concat('%', :keyword, '%')) " +
+  "or cast(u.id as string) like concat('%', :keyword, '%')) order by u.id asc")
+ org.springframework.data.domain.Page<User> searchPage(@Param("keyword") String keyword,
+  org.springframework.data.domain.Pageable pageable);
 }

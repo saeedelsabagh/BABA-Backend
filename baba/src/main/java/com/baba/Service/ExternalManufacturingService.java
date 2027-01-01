@@ -2,12 +2,17 @@ package com.baba.Service;
 
 import com.baba.dto.ExternalManufacturingLineDTO;
 import com.baba.dto.ExternalManufacturingOrderDTO;
+import com.baba.dto.PagedResponse;
 import com.baba.entity.*;
 import com.baba.enums.ExternalManufacturingStatus;
 import com.baba.enums.MovementType;
 import com.baba.exception.BusinessRuleException;
 import com.baba.exception.ResourceNotFoundException;
 import com.baba.repository.*;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,6 +20,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -41,6 +47,34 @@ public class ExternalManufacturingService {
     @Transactional(readOnly = true)
     public List<ExternalManufacturingOrderDTO> getAll() {
         return orderRepository.findAllByOrderByOrderDateDescIdDesc().stream().map(this::toDTO).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<ExternalManufacturingOrderDTO> getPage(String keyword, String factory,
+                                                                ExternalManufacturingStatus status,
+                                                                LocalDate fromDate, LocalDate toDate,
+                                                                int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 100));
+        String factoryFilter = factory == null || factory.isBlank() ? null : factory;
+        // Page the order ids in the database first, then load only those
+        // orders (with their embedded materials/products/returns) so the
+        // collections cannot duplicate rows or break the page boundaries.
+        Page<Long> idPage = orderRepository.searchPageIds(
+                keyword == null ? "" : keyword.trim(), factoryFilter, status, fromDate, toDate,
+                PageRequest.of(safePage, safeSize,
+                        Sort.by(Sort.Direction.DESC, "orderDate").and(Sort.by(Sort.Direction.DESC, "id"))));
+        Map<Long, ExternalManufacturingOrder> byId = idPage.isEmpty() ? Map.of()
+                : orderRepository.findByIdIn(idPage.getContent()).stream()
+                        .collect(Collectors.toMap(ExternalManufacturingOrder::getId, Function.identity()));
+        List<ExternalManufacturingOrderDTO> content = idPage.getContent().stream()
+                .map(byId::get).filter(Objects::nonNull).map(this::toDTO).toList();
+        return PagedResponse.from(new PageImpl<>(content, idPage.getPageable(), idPage.getTotalElements()));
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> getFactories() {
+        return orderRepository.findDistinctFactories();
     }
 
     @Transactional(readOnly = true)

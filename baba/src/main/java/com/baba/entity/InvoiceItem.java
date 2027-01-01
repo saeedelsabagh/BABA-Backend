@@ -6,7 +6,10 @@ import java.math.BigDecimal;
 
 @org.hibernate.annotations.Filter(name="customerPrivacy", condition="(:canSeePrivate = true or (not exists (select 1 from invoices pi join customers pc on pc.id = pi.customer_id where pi.id = {alias}.invoice_id and pc.admin_only = true)))", deduceAliasInjectionPoints=false)
 @Entity
-@Table(name = "invoice_items")
+@Table(name = "invoice_items", indexes = {
+        @Index(name = "idx_invoice_items_invoice", columnList = "invoice_id"),
+        @Index(name = "idx_invoice_items_product", columnList = "product_id")
+})
 public class InvoiceItem {
 
     @Id

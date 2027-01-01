@@ -75,7 +75,8 @@ public class CustomerLedgerQueryRepository {
                 binaryContains("occurred_text", binaryType) + " or " +
                 binaryContains("coalesce(notes, '')", binaryType) + ")";
         totalsSql = EVENTS + "select coalesce(sum(debit - credit), 0) as balance, " +
-                "coalesce(sum(case when " + match + " then 1 else 0 end), 0) as matches from events";
+                "coalesce(sum(case when " + match + " then 1 else 0 end), 0) as matches, " +
+                "coalesce(sum(case when kind = 'PURCHASE' then credit else 0 end), 0) as purchases_total from events";
         pageSql = EVENTS +
                 ", balances as (select events.*, sum(debit - credit) over (order by " + ORDER +
                 " rows between unbounded preceding and current row) as balance from events), " +
@@ -86,14 +87,15 @@ public class CustomerLedgerQueryRepository {
                 "and reverse_position <= :end order by " + ORDER;
     }
 
-    public record Totals(BigDecimal balance, long matches) {}
+    public record Totals(BigDecimal balance, long matches, BigDecimal purchasesTotal) {}
     public record Row(String kind, Long id, String reference, LocalDateTime occurredAt,
                       BigDecimal debit, BigDecimal credit, BigDecimal balance,
                       String paymentMethod, String transactionType, String notes) {}
 
     public Totals totals(Long customerId, String term, List<String> incoming, boolean canSeePrivate) {
         return jdbc.queryForObject(totalsSql, parameters(customerId, term, incoming, canSeePrivate), (rs, row) ->
-                new Totals(rs.getBigDecimal("balance"), rs.getLong("matches")));
+                new Totals(rs.getBigDecimal("balance"), rs.getLong("matches"),
+                        rs.getBigDecimal("purchases_total")));
     }
 
     public List<Row> page(Long customerId, String term, List<String> incoming, boolean canSeePrivate,

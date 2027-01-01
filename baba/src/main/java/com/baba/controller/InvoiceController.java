@@ -63,6 +63,22 @@ public class InvoiceController {
                 fromDate, toDate, page, size);
     }
 
+    @GetMapping("/api/invoices/summary-total")
+    public InvoiceService.InvoiceSummaryTotal getInvoiceSummaryTotal(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) InvoiceStatus status,
+            @RequestParam(required = false) InvoiceType type,
+            @RequestParam(required = false) InvoiceDirection direction,
+            @RequestParam(defaultValue = "false") boolean excludeRetailSales,
+            @RequestParam(defaultValue = "false") boolean excludeCancelled,
+            @RequestParam(required = false) Long customerId,
+            @RequestParam(required = false) LocalDate fromDate,
+            @RequestParam(required = false) LocalDate toDate
+    ) {
+        return invoiceService.getInvoiceSummaryTotal(keyword, status, type, direction,
+                excludeRetailSales, excludeCancelled, customerId, fromDate, toDate);
+    }
+
     @GetMapping("/api/customers/{customerId}/invoices/summary")
     public Map<String, Object> getCustomerInvoiceSummary(@PathVariable Long customerId) {
         return invoiceService.getCustomerInvoiceSummary(customerId);

@@ -42,7 +42,8 @@ public class CustomerLedgerService {
                         String paymentMethod, String transactionType, String notes) {}
 
     public record LedgerPage(List<Entry> content, int page, int size, long totalElements,
-                             boolean hasNext, BigDecimal currentBalance) {}
+                             boolean hasNext, BigDecimal currentBalance,
+                             BigDecimal purchasesTotal) {}
 
     @Transactional(readOnly = true)
     public LedgerPage forCustomerPage(Long customerId, int page, int size, String keyword) {
@@ -60,7 +61,8 @@ public class CustomerLedgerService {
                         row.transactionType(), row.notes()))
                 .toList();
         return new LedgerPage(content, page, size, totals.matches(),
-                totals.matches() > offset + size, totals.balance());
+                totals.matches() > offset + size, totals.balance(),
+                totals.purchasesTotal() == null ? BigDecimal.ZERO : totals.purchasesTotal());
     }
 
     @Transactional(readOnly = true)

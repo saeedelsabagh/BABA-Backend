@@ -1,9 +1,11 @@
 package com.baba.controller;
 
 import com.baba.Service.StockReturnWasteService;
+import com.baba.dto.PagedResponse;
 import com.baba.dto.StockReturnWasteDTO;
 import com.baba.dto.ReturnableInvoiceItemDTO;
 import com.baba.enums.InvoiceType;
+import com.baba.enums.StockOperationType;
 import java.time.LocalDate;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -18,6 +20,22 @@ public class StockReturnWasteController {
 
     @GetMapping
     public List<StockReturnWasteDTO> getAll() { return service.getAll(); }
+
+    @GetMapping("/page")
+    public PagedResponse<StockReturnWasteDTO> getPage(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) StockOperationType type,
+            @RequestParam(required = false) Long warehouseId,
+            @RequestParam(required = false) LocalDate fromDate,
+            @RequestParam(required = false) LocalDate toDate
+    ) { return service.getPage(keyword, type, warehouseId, fromDate, toDate, page, size); }
+
+    @GetMapping("/summary")
+    public StockReturnWasteService.ReturnsWasteSummary getSummary(
+            @RequestParam(required = false) String keyword
+    ) { return service.getSummary(keyword); }
 
     @GetMapping("/sale-items")
     public List<ReturnableInvoiceItemDTO> getReturnableItems(

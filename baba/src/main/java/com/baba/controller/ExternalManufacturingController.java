@@ -2,9 +2,11 @@ package com.baba.controller;
 
 import com.baba.Service.ExternalManufacturingService;
 import com.baba.dto.ExternalManufacturingOrderDTO;
+import com.baba.dto.PagedResponse;
 import com.baba.enums.ExternalManufacturingStatus;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -16,6 +18,20 @@ public class ExternalManufacturingController {
 
     @GetMapping
     public List<ExternalManufacturingOrderDTO> getAll() { return service.getAll(); }
+
+    @GetMapping("/page")
+    public PagedResponse<ExternalManufacturingOrderDTO> getPage(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String factory,
+            @RequestParam(required = false) ExternalManufacturingStatus status,
+            @RequestParam(required = false) LocalDate fromDate,
+            @RequestParam(required = false) LocalDate toDate
+    ) { return service.getPage(keyword, factory, status, fromDate, toDate, page, size); }
+
+    @GetMapping("/factories")
+    public List<String> getFactories() { return service.getFactories(); }
 
     @GetMapping("/{id}")
     public ExternalManufacturingOrderDTO getById(@PathVariable Long id) { return service.getById(id); }

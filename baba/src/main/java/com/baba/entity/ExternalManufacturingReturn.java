@@ -7,7 +7,9 @@ import jakarta.persistence.*;
 import java.time.LocalDate;
 
 @Entity
-@Table(name = "external_manufacturing_returns")
+@Table(name = "external_manufacturing_returns", indexes = {
+        @Index(name = "idx_ext_mfg_returns_order", columnList = "order_id")
+})
 public class ExternalManufacturingReturn {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

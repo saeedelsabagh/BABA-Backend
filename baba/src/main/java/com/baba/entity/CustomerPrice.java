@@ -9,7 +9,10 @@ import java.math.BigDecimal;
         name = "customer_prices",
         uniqueConstraints = @UniqueConstraint(
                 columnNames = {"customer_id", "product_id"}
-        )
+        ),
+        indexes = {
+                @Index(name = "idx_customer_prices_product_customer", columnList = "product_id, customer_id")
+        }
 )
 public class CustomerPrice {
 

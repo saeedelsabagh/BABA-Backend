@@ -12,4 +12,11 @@ public interface RegistrationCodeRepository extends JpaRepository<RegistrationCo
  @Modifying @Query("update RegistrationCode c set c.createdBy=null where c.createdBy.id=:id")
  int detachCreator(@Param("id") Long id);
  List<RegistrationCode> findAllByOrderByCreatedAtDesc();
+
+ @Query("select c from RegistrationCode c where (:keyword = '' " +
+  "or lower(coalesce(c.label, '')) like lower(concat('%', :keyword, '%')) " +
+  "or cast(c.id as string) like concat('%', :keyword, '%')) " +
+  "order by c.createdAt desc, c.id desc")
+ org.springframework.data.domain.Page<RegistrationCode> searchPage(@Param("keyword") String keyword,
+  org.springframework.data.domain.Pageable pageable);
 }

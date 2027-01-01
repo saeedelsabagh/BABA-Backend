@@ -10,7 +10,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "external_manufacturing_orders")
+@Table(name = "external_manufacturing_orders", indexes = {
+        @Index(name = "idx_ext_mfg_order_date", columnList = "order_date")
+})
 public class ExternalManufacturingOrder {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

@@ -1,5 +1,6 @@
 package com.baba.Service;
 
+import com.baba.dto.PagedResponse;
 import com.baba.dto.WarehouseStockDTO;
 import com.baba.entity.InventoryMovement;
 import com.baba.entity.CustomerPrice;
@@ -19,6 +20,9 @@ import com.baba.repository.CustomerPriceRepository;
 import com.baba.repository.CustomerRepository;
 import com.baba.repository.WarehouseRepository;
 import com.baba.repository.WarehouseStockRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -66,6 +70,63 @@ public class WarehouseStockService {
         }
 
         List<WarehouseStock> stocks = stockRepository.findByWarehouseIdOrderByProductNameAsc(warehouseId);
+        return enrichWarehouseItems(warehouseId, stocks);
+    }
+
+    public record WarehouseItemsSummary(long itemCount, long inStockCount,
+                                        BigDecimal stockValue, long unvaluedCount) {}
+
+    @Transactional(readOnly = true)
+    public PagedResponse<WarehouseStockDTO> getWarehouseItemsPage(Long warehouseId, String keyword,
+                                                                  int page, int size) {
+        if (warehouseId == null) {
+            throw new BusinessRuleException("Warehouse ID is required");
+        }
+        if (!warehouseRepository.existsById(warehouseId)) {
+            throw new ResourceNotFoundException("Warehouse not found: " + warehouseId);
+        }
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 100));
+        Page<WarehouseStock> stockPage = stockRepository.searchWarehouseItemsPage(
+                warehouseId, keyword == null ? "" : keyword.trim(),
+                PageRequest.of(safePage, safeSize));
+        // Same admin enrichment as getWarehouseItems, applied to this page only.
+        List<WarehouseStockDTO> content = enrichWarehouseItems(warehouseId, stockPage.getContent());
+        return PagedResponse.from(new PageImpl<>(content, stockPage.getPageable(),
+                stockPage.getTotalElements()));
+    }
+
+    @Transactional(readOnly = true)
+    public WarehouseItemsSummary getWarehouseItemsSummary(Long warehouseId) {
+        // Reuses the exact valuation of getWarehouseItems over every item of
+        // the warehouse; like the frontend cards, only rows with quantity
+        // above zero count towards inStockCount, stockValue and
+        // unvaluedCount (a row is unvalued when its stockValue is null).
+        List<WarehouseStockDTO> items = getWarehouseItems(warehouseId);
+        long inStockCount = 0;
+        long unvaluedCount = 0;
+        BigDecimal stockValue = BigDecimal.ZERO;
+        for (WarehouseStockDTO item : items) {
+            if (item.getQuantity() == null || item.getQuantity().signum() <= 0) continue;
+            inStockCount++;
+            if (item.getStockValue() == null) unvaluedCount++;
+            else stockValue = stockValue.add(item.getStockValue());
+        }
+        return new WarehouseItemsSummary(items.size(), inStockCount, stockValue, unvaluedCount);
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<WarehouseStockDTO> getLowStockPage(String keyword, Long warehouseId,
+                                                            int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 100));
+        Page<WarehouseStockDTO> result = stockRepository.searchLowStockPage(
+                keyword == null ? "" : keyword.trim(), warehouseId,
+                PageRequest.of(safePage, safeSize)).map(this::convertBasicToDTO);
+        return PagedResponse.from(result);
+    }
+
+    private List<WarehouseStockDTO> enrichWarehouseItems(Long warehouseId, List<WarehouseStock> stocks) {
         if (!CustomerPrivacyAccess.isAdmin()) {
             return stocks.stream().map(stock -> convertToDTO(stock, null, null, null)).toList();
         }

@@ -11,6 +11,11 @@ public class UserManagementService {
  private final UserRepository users;private final RegistrationCodeRepository codes;
  private final org.springframework.security.crypto.password.PasswordEncoder passwords;
  public UserManagementService(UserRepository users,RegistrationCodeRepository codes,org.springframework.security.crypto.password.PasswordEncoder passwords){this.users=users;this.codes=codes;this.passwords=passwords;}
+ @Transactional(readOnly=true) public com.baba.dto.PagedResponse<UserView> page(String keyword,int page,int size){
+  int safePage=Math.max(0,page);int safeSize=Math.max(1,Math.min(size,100));
+  return com.baba.dto.PagedResponse.from(users.searchPage(keyword==null?"":keyword.trim(),
+   org.springframework.data.domain.PageRequest.of(safePage,safeSize)).map(UserView::from));
+ }
  @Transactional(readOnly=true) public List<UserView> list(){return users.findAll().stream().map(UserView::from).toList();}
  @Transactional @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
  public UserView updateCredentials(Long id,com.baba.dto.AuthDTO.UpdateCredentialsRequest request,String actor){

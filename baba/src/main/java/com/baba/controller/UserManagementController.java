@@ -13,6 +13,7 @@ public class UserManagementController {
  @PutMapping("/{id}/credentials") public org.springframework.http.ResponseEntity<UserView> updateCredentials(@PathVariable Long id,@jakarta.validation.Valid @RequestBody com.baba.dto.AuthDTO.UpdateCredentialsRequest request,Principal actor){
   return org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(service.updateCredentials(id,request,actor.getName()));
  }
+ @GetMapping("/page") public com.baba.dto.PagedResponse<UserView> page(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,@RequestParam(required=false) String keyword){return service.page(keyword,page,size);}
  @GetMapping public List<UserView> list(){return service.list();}
  @DeleteMapping("/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) public void delete(@PathVariable Long id,Principal actor){service.delete(id,actor.getName());}
 }

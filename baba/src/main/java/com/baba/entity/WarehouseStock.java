@@ -10,7 +10,11 @@ import jakarta.persistence.*;
         name = "warehouse_stock",
         uniqueConstraints = @UniqueConstraint(
                 columnNames = {"warehouse_id", "product_id"}
-        )
+        ),
+        indexes = {
+                @Index(name = "idx_stock_product", columnList = "product_id"),
+                @Index(name = "idx_stock_quantity_threshold", columnList = "quantity, low_stock_threshold")
+        }
 )
 public class WarehouseStock {
 

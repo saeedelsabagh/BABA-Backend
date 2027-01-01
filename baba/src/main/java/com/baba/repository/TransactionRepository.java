@@ -115,4 +115,26 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
                                            @Param("fromDate") LocalDateTime fromDate,
                                            @Param("toDate") LocalDateTime toDate,
                                            Pageable pageable);
+
+    // Same filters as searchElectronicPage, aggregated over every matching
+    // transaction. Received = incoming types, spent = everything else
+    // (outgoing types and a missing type), matching the frontend
+    // cashDirection mapping where unknown types count as OUT.
+    @Query("select count(t), " +
+            "coalesce(sum(case when t.type in :incoming then t.amount else 0 end), 0), " +
+            "coalesce(sum(case when t.type in :incoming then 0 else t.amount end), 0) " +
+            "from Transaction t left join t.customer c " +
+            "where (:keyword = '' or lower(coalesce(c.name, '')) like lower(concat('%', :keyword, '%')) " +
+            "or lower(coalesce(t.reference, '')) like lower(concat('%', :keyword, '%')) " +
+            "or lower(coalesce(t.notes, '')) like lower(concat('%', :keyword, '%'))) " +
+            "and (:paymentMethod is null or t.paymentMethod = :paymentMethod) " +
+            "and (:customerId is null or c.id = :customerId) " +
+            "and (:fromDate is null or t.createdAt >= :fromDate) " +
+            "and (:toDate is null or t.createdAt < :toDate)")
+    List<Object[]> summarizeElectronicPage(@Param("keyword") String keyword,
+                                           @Param("paymentMethod") PaymentMethod paymentMethod,
+                                           @Param("customerId") Long customerId,
+                                           @Param("fromDate") LocalDateTime fromDate,
+                                           @Param("toDate") LocalDateTime toDate,
+                                           @Param("incoming") List<TransactionType> incoming);
 }

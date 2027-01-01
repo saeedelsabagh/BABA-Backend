@@ -8,7 +8,13 @@ import java.time.LocalDate;
 
 @org.hibernate.annotations.Filter(name="customerPrivacy", condition="(:canSeePrivate = true or (not exists (select 1 from customers pc where pc.id = {alias}.customer_id and pc.admin_only = true) and not exists (select 1 from invoice_items pii join invoices pi on pi.id = pii.invoice_id join customers pc on pc.id = pi.customer_id where pii.id = {alias}.invoice_item_id and pc.admin_only = true)))", deduceAliasInjectionPoints=false)
 @Entity
-@Table(name = "stock_returns_waste")
+@Table(name = "stock_returns_waste", indexes = {
+        @Index(name = "idx_returns_operation_date", columnList = "operation_date"),
+        @Index(name = "idx_returns_warehouse_date", columnList = "warehouse_id, operation_date"),
+        @Index(name = "idx_returns_customer", columnList = "customer_id"),
+        @Index(name = "idx_returns_product", columnList = "product_id"),
+        @Index(name = "idx_returns_invoice_item", columnList = "invoice_item_id")
+})
 public class StockReturnWaste {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

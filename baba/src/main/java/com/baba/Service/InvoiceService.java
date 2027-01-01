@@ -139,6 +139,24 @@ public class InvoiceService {
         return PagedResponse.from(result);
     }
 
+    public record InvoiceSummaryTotal(long count, BigDecimal total) {}
+
+    @Transactional(readOnly = true)
+    public InvoiceSummaryTotal getInvoiceSummaryTotal(String keyword, InvoiceStatus status,
+                                                      InvoiceType type, InvoiceDirection direction,
+                                                      boolean excludeRetailSales,
+                                                      boolean excludeCancelled,
+                                                      Long customerId, LocalDate fromDate,
+                                                      LocalDate toDate) {
+        LocalDateTime from = fromDate == null ? null : fromDate.atStartOfDay();
+        LocalDateTime toExclusive = toDate == null ? null : toDate.plusDays(1).atStartOfDay();
+        Object[] row = invoiceRepository.summarizePage(
+                keyword == null ? "" : keyword.trim(), status, type, direction,
+                excludeRetailSales, excludeCancelled, customerId, from, toExclusive).get(0);
+        return new InvoiceSummaryTotal(((Number) row[0]).longValue(),
+                row[1] == null ? BigDecimal.ZERO : (BigDecimal) row[1]);
+    }
+
     @Transactional(readOnly = true)
     public Map<String, Object> getCustomerInvoiceSummary(Long customerId) {
         if (customerId == null || !customerRepository.existsById(customerId)) {

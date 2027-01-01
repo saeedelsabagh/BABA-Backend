@@ -1,7 +1,7 @@
 package com.baba.entity;
 import jakarta.persistence.*;
 import java.time.Instant;
-@Entity @Table(name="registration_codes")
+@Entity @Table(name="registration_codes", indexes=@Index(name="idx_registration_codes_created", columnList="created_at"))
 public class RegistrationCode {
  @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
  @Column(nullable=false,unique=true,length=64) private String codeHash;

@@ -1,6 +1,7 @@
 package com.baba.controller;
 
 import com.baba.Service.ProductService;
+import com.baba.dto.PagedResponse;
 import com.baba.dto.ProductDTO;
 import com.baba.dto.WarehouseStockDTO;
 import com.baba.enums.InvoiceType;
@@ -33,6 +34,15 @@ public class ProductController {
     @GetMapping
     public List<ProductDTO> getAllProducts() {
         return productService.getAllProducts();
+    }
+
+    @GetMapping("/page")
+    public PagedResponse<ProductDTO> getProductPage(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String keyword
+    ) {
+        return productService.getProductPage(keyword, page, size);
     }
 
     @GetMapping("/{productId}")

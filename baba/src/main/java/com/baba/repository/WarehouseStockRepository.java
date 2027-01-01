@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import java.util.Optional;
 
 public interface WarehouseStockRepository extends JpaRepository<WarehouseStock, Long> {
@@ -72,4 +74,36 @@ public interface WarehouseStockRepository extends JpaRepository<WarehouseStock, 
             @Param("warehouseId") Long warehouseId,
             @Param("keyword") String keyword
     );
+
+    // Paginated low-stock search (quantity at or below the threshold),
+    // keyword on product name/code or warehouse name, same ordering as
+    // findLowStockItems with the id as a stable tie-breaker.
+    @Query("select stock from WarehouseStock stock " +
+            "join stock.product product join stock.warehouse warehouse " +
+            "where stock.quantity <= stock.lowStockThreshold " +
+            "and (:keyword = '' " +
+            "or lower(coalesce(product.name, '')) like lower(concat('%', :keyword, '%')) " +
+            "or lower(coalesce(product.code, '')) like lower(concat('%', :keyword, '%')) " +
+            "or lower(coalesce(warehouse.name, '')) like lower(concat('%', :keyword, '%'))) " +
+            "and (:warehouseId is null or warehouse.id = :warehouseId) " +
+            "order by stock.quantity asc, product.name asc, warehouse.name asc, stock.id asc")
+    Page<WarehouseStock> searchLowStockPage(@Param("keyword") String keyword,
+                                            @Param("warehouseId") Long warehouseId,
+                                            Pageable pageable);
+
+    // Paginated items of one warehouse, keyword on product name/code/unit
+    // or id, ordered by product name like findByWarehouseIdOrderByProductNameAsc.
+    @Query("select stock from WarehouseStock stock " +
+            "join stock.product product " +
+            "where stock.warehouse.id = :warehouseId " +
+            "and (:keyword = '' " +
+            "or lower(coalesce(product.name, '')) like lower(concat('%', :keyword, '%')) " +
+            "or lower(coalesce(product.code, '')) like lower(concat('%', :keyword, '%')) " +
+            "or lower(coalesce(product.unit, '')) like lower(concat('%', :keyword, '%')) " +
+            "or cast(product.id as string) like concat('%', :keyword, '%') " +
+            "or cast(stock.id as string) like concat('%', :keyword, '%')) " +
+            "order by product.name asc, stock.id asc")
+    Page<WarehouseStock> searchWarehouseItemsPage(@Param("warehouseId") Long warehouseId,
+                                                  @Param("keyword") String keyword,
+                                                  Pageable pageable);
 }

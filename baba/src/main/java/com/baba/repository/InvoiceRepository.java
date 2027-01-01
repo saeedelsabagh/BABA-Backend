@@ -78,8 +78,9 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
 
     List<Invoice> findByType(InvoiceType type);
 
-    @Query("select i from Invoice i left join i.customer c " +
-            "where (:keyword = '' or lower(i.invoiceNumber) like lower(concat('%', :keyword, '%')) " +
+    // Shared by searchPage and summarizePage so the summary always covers
+    // exactly the invoices the page filters match.
+    String SEARCH_FILTERS = "where (:keyword = '' or lower(i.invoiceNumber) like lower(concat('%', :keyword, '%')) " +
             "or lower(coalesce(c.name, '')) like lower(concat('%', :keyword, '%')) " +
             "or lower(coalesce(c.phone, '')) like lower(concat('%', :keyword, '%'))) " +
             "and (:status is null or i.status = :status) " +
@@ -89,7 +90,9 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
             "and (:excludeCancelled = false or i.status <> com.baba.enums.InvoiceStatus.CANCELLED) " +
             "and (:customerId is null or c.id = :customerId) " +
             "and (:fromDate is null or i.createdAt >= :fromDate) " +
-            "and (:toDate is null or i.createdAt < :toDate)")
+            "and (:toDate is null or i.createdAt < :toDate)";
+
+    @Query("select i from Invoice i left join i.customer c " + SEARCH_FILTERS)
     Page<Invoice> searchPage(@Param("keyword") String keyword,
                              @Param("status") InvoiceStatus status,
                              @Param("type") InvoiceType type,
@@ -112,4 +115,20 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select invoice from Invoice invoice where invoice.id = :invoiceId")
     Optional<Invoice> findByIdForUpdate(@Param("invoiceId") Long invoiceId);
+
+    // Count and net total over every invoice matching the searchPage
+    // filters. Invoice.total is already net of the invoice discount
+    // (subtotal - discount, and subtotal sums line totals that are net of
+    // item discounts), so summing it gives the after-discount total.
+    @Query("select count(i), coalesce(sum(i.total), 0) from Invoice i left join i.customer c "
+            + SEARCH_FILTERS)
+    java.util.List<Object[]> summarizePage(@Param("keyword") String keyword,
+                                           @Param("status") InvoiceStatus status,
+                                           @Param("type") InvoiceType type,
+                                           @Param("direction") com.baba.enums.InvoiceDirection direction,
+                                           @Param("excludeRetailSales") boolean excludeRetailSales,
+                                           @Param("excludeCancelled") boolean excludeCancelled,
+                                           @Param("customerId") Long customerId,
+                                           @Param("fromDate") LocalDateTime fromDate,
+                                           @Param("toDate") LocalDateTime toDate);
 }

@@ -1,6 +1,7 @@
 package com.baba.Service;
 
 import com.baba.dto.InventoryMovementDTO;
+import com.baba.dto.PagedResponse;
 import com.baba.entity.InventoryMovement;
 import com.baba.entity.Product;
 import com.baba.entity.Warehouse;
@@ -12,10 +13,14 @@ import com.baba.repository.InventoryMovementRepository;
 import com.baba.repository.ProductRepository;
 import com.baba.repository.WarehouseRepository;
 import com.baba.repository.WarehouseStockRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -45,6 +50,37 @@ public class InventoryMovementService {
         return movementRepository.findAll().stream()
                 .map(this::convertToDTO)
                 .toList();
+    }
+
+    public record MovementSummary(long total, long inCount, long outCount) {}
+
+    @Transactional(readOnly = true)
+    public PagedResponse<InventoryMovementDTO> getMovementPage(String keyword, Long warehouseId,
+                                                                Long productId, MovementType type,
+                                                                LocalDate fromDate, LocalDate toDate,
+                                                                int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 100));
+        Page<InventoryMovementDTO> result = movementRepository.searchPage(
+                keyword == null ? "" : keyword.trim(), warehouseId, productId, type,
+                fromDate == null ? null : fromDate.atStartOfDay(),
+                toDate == null ? null : toDate.plusDays(1).atStartOfDay(),
+                PageRequest.of(safePage, safeSize,
+                        Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")))
+        ).map(this::convertToDTO);
+        return PagedResponse.from(result);
+    }
+
+    @Transactional(readOnly = true)
+    public MovementSummary getMovementSummary(String keyword, Long warehouseId,
+                                              Long productId, MovementType type,
+                                              LocalDate fromDate, LocalDate toDate) {
+        Object[] row = movementRepository.summarizePage(
+                keyword == null ? "" : keyword.trim(), warehouseId, productId, type,
+                fromDate == null ? null : fromDate.atStartOfDay(),
+                toDate == null ? null : toDate.plusDays(1).atStartOfDay()).get(0);
+        return new MovementSummary(((Number) row[0]).longValue(),
+                ((Number) row[1]).longValue(), ((Number) row[2]).longValue());
     }
 
     @Transactional(readOnly = true)

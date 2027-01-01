@@ -6,7 +6,9 @@ import java.math.BigDecimal;
 import jakarta.persistence.*;
 
 @Entity
-@Table(name = "external_manufacturing_materials")
+@Table(name = "external_manufacturing_materials", indexes = {
+        @Index(name = "idx_ext_mfg_materials_order", columnList = "order_id")
+})
 public class ExternalManufacturingMaterial {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

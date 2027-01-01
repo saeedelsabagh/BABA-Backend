@@ -121,6 +121,25 @@ public class TransactionService {
         return PagedResponse.from(result);
     }
 
+    public record TransactionSummary(long count, BigDecimal received, BigDecimal spent, BigDecimal net) {}
+
+    @Transactional(readOnly = true)
+    public TransactionSummary getElectronicTransactionSummary(String keyword,
+                                                              PaymentMethod paymentMethod,
+                                                              Long customerId,
+                                                              LocalDate fromDate,
+                                                              LocalDate toDate) {
+        LocalDateTime from = fromDate == null ? null : fromDate.atStartOfDay();
+        LocalDateTime toExclusive = toDate == null ? null : toDate.plusDays(1).atStartOfDay();
+        Object[] row = transactionRepository.summarizeElectronicPage(
+                keyword == null ? "" : keyword.trim(), paymentMethod, customerId,
+                from, toExclusive, TransactionType.incomingTypes()).get(0);
+        BigDecimal received = row[1] == null ? BigDecimal.ZERO : (BigDecimal) row[1];
+        BigDecimal spent = row[2] == null ? BigDecimal.ZERO : (BigDecimal) row[2];
+        return new TransactionSummary(((Number) row[0]).longValue(), received, spent,
+                received.subtract(spent));
+    }
+
     @Transactional(readOnly = true)
     public PagedResponse<TransactionDTO> getCustomerTransactionPage(Long customerId,
                                                                      LocalDate fromDate, LocalDate toDate,

@@ -54,6 +54,18 @@ public class TransactionController {
                 fromDate, toDate, page, size);
     }
 
+    @GetMapping("/api/transactions/summary")
+    public TransactionService.TransactionSummary getElectronicTransactionSummary(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) PaymentMethod paymentMethod,
+            @RequestParam(required = false) Long customerId,
+            @RequestParam(required = false) LocalDate fromDate,
+            @RequestParam(required = false) LocalDate toDate
+    ) {
+        return transactionService.getElectronicTransactionSummary(keyword, paymentMethod,
+                customerId, fromDate, toDate);
+    }
+
     @PostMapping(
             path = "/api/transactions",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE

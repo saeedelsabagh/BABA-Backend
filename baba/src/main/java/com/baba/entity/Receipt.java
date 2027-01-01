@@ -7,7 +7,10 @@ import java.time.LocalDateTime;
 
 @org.hibernate.annotations.Filter(name="customerPrivacy", condition="(:canSeePrivate = true or (not exists (select 1 from customers pc where pc.id = {alias}.customer_id and pc.admin_only = true) and not exists (select 1 from invoices pi join customers pc on pc.id = pi.customer_id where pi.id = {alias}.invoice_id and pc.admin_only = true)))", deduceAliasInjectionPoints=false)
 @Entity
-@Table(name = "receipts")
+@Table(name = "receipts", indexes = {
+        @Index(name = "idx_receipts_customer_created", columnList = "customer_id, created_at"),
+        @Index(name = "idx_receipts_created", columnList = "created_at")
+})
 public class Receipt {
 
     @Id

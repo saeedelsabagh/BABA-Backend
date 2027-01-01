@@ -27,6 +27,11 @@ public class RegistrationCodeService {
   var saved=codes.save(new RegistrationCode(hash(raw),label==null?"":label.trim(),creator));
   return new CreatedCode(raw,CodeView.from(saved));
  }
+ @Transactional(readOnly=true) public com.baba.dto.PagedResponse<CodeView> page(String keyword,int page,int size){
+  int safePage=Math.max(0,page);int safeSize=Math.max(1,Math.min(size,100));
+  return com.baba.dto.PagedResponse.from(codes.searchPage(keyword==null?"":keyword.trim(),
+   org.springframework.data.domain.PageRequest.of(safePage,safeSize)).map(CodeView::from));
+ }
  @Transactional(readOnly=true) public List<CodeView> list(){return codes.findAllByOrderByCreatedAtDesc().stream().map(CodeView::from).toList();}
  @Transactional public void revoke(Long id){codes.lockById(id).orElseThrow(()->new BusinessRuleException("الكود غير موجود.")).revoke();}
  // Must run inside the same transaction as user creation; also serializes revocation.

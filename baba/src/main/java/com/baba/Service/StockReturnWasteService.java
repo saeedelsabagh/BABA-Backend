@@ -1,5 +1,6 @@
 package com.baba.Service;
 
+import com.baba.dto.PagedResponse;
 import com.baba.dto.StockReturnWasteDTO;
 import com.baba.dto.ReturnableInvoiceItemDTO;
 import com.baba.entity.*;
@@ -12,6 +13,9 @@ import com.baba.exception.ResourceNotFoundException;
 import com.baba.repository.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
@@ -64,6 +68,55 @@ public class StockReturnWasteService {
     @Transactional(readOnly = true)
     public List<StockReturnWasteDTO> getAll() {
         return operationRepository.findAllByOrderByOperationDateDescIdDesc().stream().map(this::toDTO).toList();
+    }
+
+    /**
+     * Card totals for the returns/waste screen. {@code returnsTotalValue}
+     * is the sum of {@code totalValue} over RETURN operations and
+     * {@code operationsTotalValue} the sum over all operations, so the
+     * frontend can subtract the value of these synthetic operations from
+     * invoice totals.
+     */
+    public record ReturnsWasteSummary(long returnsCount, long wasteCount, BigDecimal wasteTotalValue,
+                                      BigDecimal returnsTotalValue, BigDecimal operationsTotalValue) {}
+
+    @Transactional(readOnly = true)
+    public PagedResponse<StockReturnWasteDTO> getPage(String keyword, StockOperationType type,
+                                                      Long warehouseId, LocalDate fromDate,
+                                                      LocalDate toDate, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 100));
+        Page<StockReturnWasteDTO> result = operationRepository.searchPage(
+                keyword == null ? "" : keyword.trim(), type, warehouseId, fromDate, toDate,
+                PageRequest.of(safePage, safeSize,
+                        Sort.by(Sort.Direction.DESC, "operationDate").and(Sort.by(Sort.Direction.DESC, "id")))
+        ).map(this::toDTO);
+        return PagedResponse.from(result);
+    }
+
+    @Transactional(readOnly = true)
+    public ReturnsWasteSummary getSummary() {
+        return getSummary(null);
+    }
+
+    /**
+     * Summary over the operations matching {@code keyword} (same
+     * predicate as the paginated search), or over all operations when
+     * the keyword is null/blank.
+     */
+    @Transactional(readOnly = true)
+    public ReturnsWasteSummary getSummary(String keyword) {
+        Object[] row = operationRepository
+                .summarize(keyword == null ? "" : keyword.trim()).get(0);
+        return new ReturnsWasteSummary(((Number) row[0]).longValue(),
+                ((Number) row[1]).longValue(),
+                decimal(row[2]), decimal(row[3]), decimal(row[4]));
+    }
+
+    private static BigDecimal decimal(Object value) {
+        if (value == null) return BigDecimal.ZERO;
+        return value instanceof BigDecimal decimal
+                ? decimal : new BigDecimal(value.toString());
     }
 
     @Transactional(readOnly = true)

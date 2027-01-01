@@ -2,6 +2,7 @@ package com.baba.controller;
 
 import com.baba.Service.WarehouseStockService;
 import com.baba.Service.WarehouseProductCreationService;
+import com.baba.dto.PagedResponse;
 import com.baba.dto.WarehouseStockDTO;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -33,6 +35,33 @@ public class WarehouseStockController {
             @PathVariable Long warehouseId
     ) {
         return stockService.getWarehouseItems(warehouseId);
+    }
+
+    @GetMapping("/api/warehouses/{warehouseId}/items/page")
+    public PagedResponse<WarehouseStockDTO> getWarehouseItemsPage(
+            @PathVariable Long warehouseId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String keyword
+    ) {
+        return stockService.getWarehouseItemsPage(warehouseId, keyword, page, size);
+    }
+
+    @GetMapping("/api/warehouses/{warehouseId}/items/summary")
+    public WarehouseStockService.WarehouseItemsSummary getWarehouseItemsSummary(
+            @PathVariable Long warehouseId
+    ) {
+        return stockService.getWarehouseItemsSummary(warehouseId);
+    }
+
+    @GetMapping("/api/warehouse-stocks/low-stock/page")
+    public PagedResponse<WarehouseStockDTO> getLowStockPage(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Long warehouseId
+    ) {
+        return stockService.getLowStockPage(keyword, warehouseId, page, size);
     }
 
     @GetMapping("/api/warehouse-stocks/low-stock")

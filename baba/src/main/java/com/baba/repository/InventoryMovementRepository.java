@@ -8,8 +8,11 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 public interface InventoryMovementRepository extends JpaRepository<InventoryMovement, Long> {
 
@@ -56,4 +59,51 @@ public interface InventoryMovementRepository extends JpaRepository<InventoryMove
     boolean existsByWarehouseIdAndProductId(Long warehouseId, Long productId);
 
     boolean existsByNotesStartingWith(String prefix);
+
+    // Paginated search for the stock-movements screen: keyword matches the
+    // product name, warehouse name, notes or the movement id. Ordering is
+    // supplied by the Pageable (createdAt desc, id desc).
+    @Query("select movement from InventoryMovement movement " +
+            "join movement.product product join movement.warehouse warehouse " +
+            "where (:keyword = '' " +
+            "or lower(coalesce(product.name, '')) like lower(concat('%', :keyword, '%')) " +
+            "or lower(coalesce(warehouse.name, '')) like lower(concat('%', :keyword, '%')) " +
+            "or lower(coalesce(movement.notes, '')) like lower(concat('%', :keyword, '%')) " +
+            "or cast(movement.id as string) like concat('%', :keyword, '%')) " +
+            "and (:warehouseId is null or warehouse.id = :warehouseId) " +
+            "and (:productId is null or product.id = :productId) " +
+            "and (:type is null or movement.type = :type) " +
+            "and (:fromDate is null or movement.createdAt >= :fromDate) " +
+            "and (:toDate is null or movement.createdAt < :toDate)")
+    Page<InventoryMovement> searchPage(@Param("keyword") String keyword,
+                                       @Param("warehouseId") Long warehouseId,
+                                       @Param("productId") Long productId,
+                                       @Param("type") MovementType type,
+                                       @Param("fromDate") LocalDateTime fromDate,
+                                       @Param("toDate") LocalDateTime toDate,
+                                       Pageable pageable);
+
+    // Same filters as searchPage, aggregated over every matching movement:
+    // total count, IN count and OUT count (ADJUSTMENT counts in total only).
+    @Query("select count(movement), " +
+            "coalesce(sum(case when movement.type = com.baba.enums.MovementType.IN then 1 else 0 end), 0), " +
+            "coalesce(sum(case when movement.type = com.baba.enums.MovementType.OUT then 1 else 0 end), 0) " +
+            "from InventoryMovement movement " +
+            "join movement.product product join movement.warehouse warehouse " +
+            "where (:keyword = '' " +
+            "or lower(coalesce(product.name, '')) like lower(concat('%', :keyword, '%')) " +
+            "or lower(coalesce(warehouse.name, '')) like lower(concat('%', :keyword, '%')) " +
+            "or lower(coalesce(movement.notes, '')) like lower(concat('%', :keyword, '%')) " +
+            "or cast(movement.id as string) like concat('%', :keyword, '%')) " +
+            "and (:warehouseId is null or warehouse.id = :warehouseId) " +
+            "and (:productId is null or product.id = :productId) " +
+            "and (:type is null or movement.type = :type) " +
+            "and (:fromDate is null or movement.createdAt >= :fromDate) " +
+            "and (:toDate is null or movement.createdAt < :toDate)")
+    List<Object[]> summarizePage(@Param("keyword") String keyword,
+                                 @Param("warehouseId") Long warehouseId,
+                                 @Param("productId") Long productId,
+                                 @Param("type") MovementType type,
+                                 @Param("fromDate") LocalDateTime fromDate,
+                                 @Param("toDate") LocalDateTime toDate);
 }

@@ -1,5 +1,6 @@
 package com.baba.Service;
 
+import com.baba.dto.PagedResponse;
 import com.baba.dto.ProductDTO;
 import com.baba.dto.WarehouseStockDTO;
 import com.baba.entity.Customer;
@@ -21,6 +22,8 @@ import com.baba.repository.ProductRepository;
 import com.baba.repository.ProductPriceRepository;
 import com.baba.repository.WarehouseRepository;
 import com.baba.repository.WarehouseStockRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -71,6 +74,15 @@ public class ProductService {
                 .stream()
                 .map(this::convertToDTO)
                 .toList();
+    }
+
+    public PagedResponse<ProductDTO> getProductPage(String keyword, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 100));
+        Page<ProductDTO> result = productRepository.searchPage(
+                keyword == null ? "" : keyword.trim(),
+                PageRequest.of(safePage, safeSize)).map(this::convertToDTO);
+        return PagedResponse.from(result);
     }
 
     public ProductDTO getProduct(Long productId) {
