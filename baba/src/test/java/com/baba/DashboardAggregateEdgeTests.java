@@ -269,7 +269,7 @@ class DashboardAggregateEdgeTests {
     @Test
     void everyInvoiceTypeStatusAndDirectionTransition() {
         Customer big = customer("Big", CustomerCategory.BIG_WHOLESALE);
-        int year = LocalDate.now().getYear();
+        int year = com.baba.time.CairoTime.currentYear();
         // Draft wholesale: excluded until confirmed.
         Invoice draft = invoice(big, InvoiceType.BIG_WHOLESALE, InvoiceDirection.SALE,
                 InvoiceStatus.DRAFT, "1000", "100", "900", LocalDateTime.of(year, 3, 1, 0, 0));
@@ -527,7 +527,7 @@ class DashboardAggregateEdgeTests {
 
     @Test
     void yearAndMonthBoundaries() {
-        int year = LocalDate.now().getYear();
+        int year = com.baba.time.CairoTime.currentYear();
         Customer big = customer("Big", CustomerCategory.BIG_WHOLESALE);
         invoice(big, InvoiceType.BIG_WHOLESALE, InvoiceDirection.SALE, InvoiceStatus.CONFIRMED,
                 "1", "0", "1", LocalDateTime.of(year, 1, 1, 0, 0));
@@ -555,6 +555,56 @@ class DashboardAggregateEdgeTests {
         List<Map<String, Object>> healedMonthly = (List<Map<String, Object>>) healed.get("monthlySales");
         assertEquals(0, new BigDecimal("1").compareTo((BigDecimal) healedMonthly.get(0).get("value")));
         assertEquals(year, aggregateRepository.findById(1L).orElseThrow().getMonthlyYear());
+    }
+
+
+    @Test
+    void cairoMonthAndYearBoundaries() {
+        int year = com.baba.time.CairoTime.currentYear();
+        Customer big = customer("Big", CustomerCategory.BIG_WHOLESALE);
+        // Stored invoice timestamps are Cairo wall time. Just after
+        // midnight Cairo on Jan 1 belongs to January of the new year
+        // even though it is still Dec 31 in UTC; just before midnight
+        // Cairo on Dec 31 belongs to December of the same year.
+        invoice(big, InvoiceType.BIG_WHOLESALE, InvoiceDirection.SALE, InvoiceStatus.CONFIRMED,
+                "10", "0", "10", LocalDateTime.of(year, 1, 1, 0, 30));
+        invoice(big, InvoiceType.BIG_WHOLESALE, InvoiceDirection.SALE, InvoiceStatus.CONFIRMED,
+                "20", "0", "20", LocalDateTime.of(year, 12, 31, 23, 30));
+        // Ordinary month boundary: Jan 31 late evening vs Feb 1 early.
+        invoice(big, InvoiceType.BIG_WHOLESALE, InvoiceDirection.SALE, InvoiceStatus.CONFIRMED,
+                "40", "0", "40", LocalDateTime.of(year, 1, 31, 23, 30));
+        invoice(big, InvoiceType.BIG_WHOLESALE, InvoiceDirection.SALE, InvoiceStatus.CONFIRMED,
+                "80", "0", "80", LocalDateTime.of(year, 2, 1, 0, 30));
+        // Previous Cairo year: in totals, not in monthlySales.
+        invoice(big, InvoiceType.BIG_WHOLESALE, InvoiceDirection.SALE, InvoiceStatus.CONFIRMED,
+                "160", "0", "160", LocalDateTime.of(year - 1, 12, 31, 23, 30));
+        Map<String, Object> summary = assertMatchesRebuild();
+        assertMoney(summary, "totalSales", "310");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> monthly = (List<Map<String, Object>>) summary.get("monthlySales");
+        assertEquals(0, new BigDecimal("50").compareTo((BigDecimal) monthly.get(0).get("value")));
+        assertEquals(0, new BigDecimal("80").compareTo((BigDecimal) monthly.get(1).get("value")));
+        assertEquals(0, new BigDecimal("20").compareTo((BigDecimal) monthly.get(11).get("value")));
+        assertEquals(year, aggregateRepository.findById(1L).orElseThrow().getMonthlyYear());
+    }
+
+    @Test
+    void cairoZoneDstAndDefaultInvoiceTimestamp() {
+        // Egypt: UTC+2 in winter, UTC+3 during daylight saving.
+        java.time.ZoneId cairo = com.baba.time.CairoTime.ZONE;
+        assertEquals(java.time.ZoneOffset.ofHours(2),
+                cairo.getRules().getOffset(LocalDateTime.of(2027, 1, 15, 12, 0)));
+        assertEquals(java.time.ZoneOffset.ofHours(3),
+                cairo.getRules().getOffset(LocalDateTime.of(2027, 7, 15, 12, 0)));
+        // A new invoice defaults to Cairo wall time regardless of the
+        // server/default timezone.
+        LocalDateTime before = com.baba.time.CairoTime.now().minusMinutes(2);
+        Invoice fresh = new Invoice();
+        LocalDateTime after = com.baba.time.CairoTime.now().plusMinutes(2);
+        assertFalse(fresh.getCreatedAt().isBefore(before));
+        assertFalse(fresh.getCreatedAt().isAfter(after));
+        assertEquals(com.baba.time.CairoTime.currentYear(),
+                com.baba.time.CairoTime.today().getYear());
     }
 
     @Test

@@ -26,6 +26,7 @@ import com.baba.repository.ReceiptRepository;
 import com.baba.repository.ProductRepository;
 import com.baba.repository.WarehouseRepository;
 import com.baba.repository.WarehouseStockRepository;
+import com.baba.time.CairoTime;
 import org.springframework.stereotype.Service;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -720,7 +721,7 @@ public class InvoiceService {
                 : direction == InvoiceDirection.SALE && actualType != InvoiceType.SMALL_WHOLESALE
                         ? InvoiceStatus.DRAFT : InvoiceStatus.CONFIRMED);
         invoice.setCreatedAt(values.getCreatedAt() == null
-                ? LocalDateTime.now() : values.getCreatedAt());
+                ? CairoTime.now() : values.getCreatedAt());
         invoice.setDiscount(values.getDiscount() == null
                 ? BigDecimal.ZERO : values.getDiscount());
         invoice.setNotes(values.getNotes());

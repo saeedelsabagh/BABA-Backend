@@ -3,6 +3,7 @@ package com.baba.entity;
 import com.baba.enums.InvoiceStatus;
 import com.baba.enums.InvoiceDirection;
 import com.baba.enums.InvoiceType;
+import com.baba.time.CairoTime;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -42,7 +43,7 @@ public class Invoice {
     private InvoiceStatus status = InvoiceStatus.DRAFT;
 
     @Column
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = CairoTime.now();
 
     @Column(nullable = false, precision = 30, scale = 10)
     private BigDecimal subtotal = BigDecimal.ZERO;

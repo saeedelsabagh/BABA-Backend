@@ -11,6 +11,7 @@ import com.baba.repository.InvoiceItemRepository;
 import com.baba.repository.InvoiceRepository;
 import com.baba.repository.StockReturnWasteRepository;
 import com.baba.repository.TransactionRepository;
+import com.baba.time.CairoTime;
 import jakarta.annotation.PostConstruct;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -161,7 +162,7 @@ public class DashboardSummaryService {
             return transactionTemplate.execute(status -> computeSummary());
         }
         if (aggregate != null && !aggregate.isDirty()
-                && aggregate.getMonthlyYear() == LocalDate.now().getYear()) {
+                && aggregate.getMonthlyYear() == CairoTime.currentYear()) {
             CachedSummary cached = cache;
             if (cached != null && cached.generation() == aggregate.getGeneration()
                     && System.currentTimeMillis() < cached.expiresAtMillis()) {
@@ -175,7 +176,7 @@ public class DashboardSummaryService {
         synchronized (rebuildLock) {
             DashboardAggregate fresh = readAggregate();
             if (fresh != null && !fresh.isDirty()
-                    && fresh.getMonthlyYear() == LocalDate.now().getYear()) {
+                    && fresh.getMonthlyYear() == CairoTime.currentYear()) {
                 Map<String, Object> summary = toSummary(fresh);
                 cache = new CachedSummary(copyOf(summary),
                         System.currentTimeMillis() + CACHE_TTL.toMillis(), fresh.getGeneration());
@@ -232,7 +233,7 @@ public class DashboardSummaryService {
                     for (int i = 0; i < 10; i++) {
                         DashboardAggregate aggregate = readAggregate();
                         if (aggregate != null && !aggregate.isDirty()
-                                && aggregate.getMonthlyYear() == LocalDate.now().getYear()) {
+                                && aggregate.getMonthlyYear() == CairoTime.currentYear()) {
                             break;
                         }
                         rebuildLocked();
@@ -287,7 +288,7 @@ public class DashboardSummaryService {
                 DashboardAggregate aggregate = aggregateRepository
                         .findById(DashboardAggregate.SINGLETON_ID).orElse(null);
                 long generationAtStart = aggregate == null ? 0L : aggregate.getGeneration();
-                int year = LocalDate.now().getYear();
+                int year = CairoTime.currentYear();
                 Map<String, Object> summary = computeSummary(year);
                 if (aggregate == null) {
                     aggregate = new DashboardAggregate();
@@ -296,7 +297,7 @@ public class DashboardSummaryService {
                 applySummary(aggregate, summary);
                 aggregate.setDirty(false);
                 aggregate.setMonthlyYear(year);
-                aggregate.setUpdatedAt(LocalDateTime.now());
+                aggregate.setUpdatedAt(CairoTime.now());
                 aggregateRepository.saveAndFlush(aggregate);
                 // The flush above is optimistic-lock checked against
                 // the generation loaded at the start: if a write bumped
@@ -417,7 +418,7 @@ public class DashboardSummaryService {
      * endpoint has always shown.
      */
     Map<String, Object> computeSummary() {
-        return computeSummary(LocalDate.now().getYear());
+        return computeSummary(CairoTime.currentYear());
     }
 
     Map<String, Object> computeSummary(int currentYear) {

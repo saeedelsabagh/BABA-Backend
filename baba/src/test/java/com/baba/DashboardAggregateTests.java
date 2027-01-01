@@ -205,7 +205,7 @@ class DashboardAggregateTests {
 
     @Test
     void aggregateMatchesLiveComputationOnDiverseData() throws Exception {
-        int year = LocalDate.now().getYear();
+        int year = com.baba.time.CairoTime.currentYear();
         Customer big = customer("Big", CustomerCategory.BIG_WHOLESALE, false);
         Customer medium = customer("Medium", CustomerCategory.MEDIUM_WHOLESALE, false);
         Customer hidden = customer("Private", CustomerCategory.BIG_WHOLESALE, true);
@@ -353,7 +353,7 @@ class DashboardAggregateTests {
         DashboardAggregate aggregate = aggregateRepository.findById(1L).orElse(null);
         assertNotNull(aggregate);
         assertFalse(aggregate.isDirty());
-        assertEquals(LocalDate.now().getYear(), aggregate.getMonthlyYear());
+        assertEquals(com.baba.time.CairoTime.currentYear(), aggregate.getMonthlyYear());
     }
 
     @Test
